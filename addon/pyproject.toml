@@ -19,7 +19,7 @@ dependencies = [
     # [asyncio] pulls in greenlet, which SQLAlchemy's async engine needs to
     # bridge its synchronous internals — without it every await raises.
     "SQLAlchemy[asyncio]>=2.1.8,<3",
-    "aiosqlite>=0.19",
+    "aiosqlite>=0.22.1",
     "Jinja2>=3.1",
     "aiohttp-jinja2>=1.6",
 ]
