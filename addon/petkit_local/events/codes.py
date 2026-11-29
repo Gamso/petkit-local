@@ -145,6 +145,11 @@ FEEDER_CAMERA = frozenset({"d4h", "d4sh"})
 #: T4 is the ESP32 model; reading the Ingenic generation's set as the whole
 #: list is what left its 52 classified by nothing.
 LITTER_BLE_RELAY = LITTER_NEXT_GEN | frozenset({"t4"})
+#: Feeders seen relaying a BLE accessory over HTTP: a D4SH relaying a CTW3
+#: (proxied, 2026-11) sent 51, 52 and 53 dozens of times a day. Kept to what
+#: was seen, like the litter set above -- the D4H has the same `relay_*` pack
+#: functions in its `ctrl`, but no D4H has been seen relaying.
+FEEDER_BLE_RELAY = frozenset({"d4sh"})
 
 # --- grades ----------------------------------------------------------------
 
@@ -541,10 +546,13 @@ UNKNOWN_HTTP_CODES = frozenset({"22", "23"})
 #: are set inside a `pk_event_pack_*` body behind a dispatch that the
 #: disassembly does not resolve to a constant.
 #:
-#: Known pack functions without a recovered code: err_start, err_over,
-#: relay_start, relay_over, relay_response. (eat_start, eat_over, pet_event
-#: and pet_discern are tied to 5, 6, 8 and 24 by what their owners saw on the
-#: wire, not by the binary -- hence `inferred` on all four rows below.)
+#: Known pack functions without a recovered code: err_start, err_over.
+#: (eat_start, eat_over, pet_event and pet_discern are tied to 5, 6, 8 and 24
+#: by what their owners saw on the wire, not by the binary -- hence `inferred`
+#: on all four rows below. relay_start, relay_over and relay_response are tied
+#: to 51, 52 and 53 the same way: a D4SH relaying a CTW3 sends those numbers,
+#: the litter box's numbers for the same three reports -- again the wire, not
+#: the binary, so those three rows are `inferred` too.)
 FEEDER_HTTP_CODES: dict[str, EventCode] = {
     "2": EventCode(
         kind=KIND_FEEDING, label="Feeding done", anchor=True, role=ROLE_DONE,
@@ -651,6 +659,45 @@ FEEDER_HTTP_CODES: dict[str, EventCode] = {
              "category tables agree on 24 is a property of this code, not a "
              "licence to share rows. The firmware name and its 0x18 are that "
              "fork's reading and were not re-derived here.",
+    ),
+    # 51/52/53 are BLE relay TRANSPORT (KIND_SYSTEM), as on a litter box:
+    # stored by neither transport, never a Timeline row -- see `is_transport`.
+    # Rows of their own rather than the litter ones shared: the litter rows'
+    # content shapes are a T5's capture, and nothing here is captured.
+    "51": EventCode(
+        kind=KIND_SYSTEM, label="BLE relay started", grade=INFERRED,
+        detail=True, families=FEEDER_BLE_RELAY,
+        note="Seen on a live D4SH (HTTP, proxied, 2026-11) while it relayed a "
+             "CTW3 fountain, dozens of times a day beside 52 and 53; no "
+             "payload of it is captured here, so its content shape is not "
+             "known on a feeder. Read as the feeder's relay_start (a pack "
+             "function its `ctrl` has, whose event_type is not literal in "
+             "the binary) because 51 is the litter box's "
+             "relay start (confirmed on a T5) and the MQTT twin is "
+             "ble_relay_start/post. Inferred, not confirmed: the numbers "
+             "are per category and only the wire ties this one to the name.",
+    ),
+    "52": EventCode(
+        kind=KIND_SYSTEM, label="BLE relay finished", grade=INFERRED,
+        detail=True, families=FEEDER_BLE_RELAY,
+        note="Seen on a live D4SH (HTTP, proxied, 2026-11) relaying a CTW3, "
+             "dozens of times a day; no payload of it is captured here. Read "
+             "as the feeder's relay_over, the HTTP twin of "
+             "ble_relay_over/post: it sits between relay start (51) and "
+             "relay data (53) in the observed stream, the order a parent "
+             "posts ble_relay_start, ble_relay_over and ble_response in over "
+             "MQTT, and it is the litter box's 52 (itself inferred, from a "
+             "T4). Neither a firmware name nor a capture backs it.",
+    ),
+    "53": EventCode(
+        kind=KIND_SYSTEM, label="BLE relay data", grade=INFERRED,
+        detail=True, families=FEEDER_BLE_RELAY,
+        note="Seen on a live D4SH (HTTP, proxied, 2026-11) relaying a CTW3, "
+             "dozens of times a day beside 51 and 52; content not captured "
+             "on a feeder. Read as the feeder's relay_response, the HTTP twin "
+             "of ble_response/post, because 53 is the litter box's relay "
+             "data (confirmed on a T5, {payload: [{cmd, data}], device}). "
+             "Over HTTP nothing decodes the frames it carries.",
     ),
 }
 
@@ -2304,8 +2351,8 @@ def is_transport(event_type: str | None, device_type: str | None = None) -> bool
 
     The rule documented at `MQTT_TRANSPORT_TOPICS`, for either namespace.
     Per device category like `lookup`: HTTP 52 is a BLE relay report on a
-    litter box, and on a feeder, whose table does not have it, it is an
-    unknown code and is kept, so it can still be noticed.
+    litter box or a feeder, and on a fountain, whose table does not have it,
+    it is an unknown code and is kept, so it can still be noticed.
     """
     code = lookup(event_type, device_type)
     return code is not None and code.kind == KIND_SYSTEM

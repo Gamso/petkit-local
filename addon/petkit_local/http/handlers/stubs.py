@@ -190,10 +190,10 @@ async def handle_event_report(request: web.Request) -> web.Response:
 
     pet_registry = request.app.get(PET_REGISTRY)
     ha_publisher = request.app.get(HA_PUBLISHER)
-    # BLE relay plumbing (codes 51/52/53 on a litter box) is the HTTP twin of
-    # the `ble_relay_*` topics the bridge never stores: not a row, so not a
-    # Timeline card, a notification or a day count. Its state block is still
-    # applied below, and the live log still shows the request itself. One
+    # BLE relay plumbing (codes 51/52/53 on a litter box or a feeder) is the
+    # HTTP twin of the `ble_relay_*` topics the bridge never stores: not a row,
+    # so not a Timeline card, a notification or a day count. Its state block is
+    # still applied below, and the live log still shows the request itself. One
     # rule for both transports -- see `codes.MQTT_TRANSPORT_TOPICS`.
     transport = codes.is_transport(row["event_type"], device.device_type)
 
