@@ -200,7 +200,7 @@ async def test_switching_a_fountain_off_goes_through_its_parent():
 
     await _send(pub, FOUNTAIN_ID, _suffix(pub, "w5_power"), b"OFF")
 
-    assert bridge.ble == [(PARENT_ID, FOUNTAIN_ID, CMD_SET_MODE, w5_mode_payload(0))]
+    assert bridge.ble == [(PARENT_ID, FOUNTAIN_ID, CMD_SET_MODE, w5_mode_payload(0, 1))]
     # Reflected optimistically, into the block the status parser fills.
     assert fountain.state["states"]["powerStatus"] == 0
     assert _state_publishes(pub)
@@ -212,7 +212,7 @@ async def test_a_select_label_is_sent_as_its_option_value():
 
     await _send(pub, FOUNTAIN_ID, _suffix(pub, "w5_mode"), b"smart")
 
-    assert bridge.ble == [(PARENT_ID, FOUNTAIN_ID, CMD_SET_MODE, w5_mode_payload(2))]
+    assert bridge.ble == [(PARENT_ID, FOUNTAIN_ID, CMD_SET_MODE, w5_mode_payload(1, 2))]
     assert fountain.state["states"]["mode"] == 2
 
 
