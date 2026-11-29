@@ -579,6 +579,193 @@ def test_credentials_merge_in_the_other_order_too():
     assert captured["device_secret"] == "realsecret"
 
 
+# --- broker fallbacks and partial credentials (issue #162) -------------------
+
+PETKIT_BROKER = {"iotPlatform": "PETKIT", "productKey": "petkey", "deviceName": "petname",
+                 "deviceSecret": "petsecret", "mqttHost": "pet.example:33882",
+                 "standbyMqttHost": "backup.example:33882", "mqttIp": "203.0.113.1",
+                 "standbyMqttIp": "203.0.113.2", "mqttEndpoint": "other.example:123"}
+ALI_BROKER = {"iotPlatform": "ALI", "productKey": "alikey", "deviceName": "aliname",
+              "deviceSecret": "alisecret", "iotInstanceId": "iot-06z00upstream",
+              "mqttHost": "iot-06z00upstream.mqtt.iothub.aliyuncs.com",
+              "regionId": "eu-central-1"}
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_dual_broker_reply_is_redacted_and_captures_only_the_ali_block(reverse):
+    """Merged block over block, the capture was PETKIT's identity or half of
+    each, depending on which came last."""
+    blocks = [("petkit", PETKIT_BROKER), ("ali", ALI_BROKER)]
+    if reverse:
+        blocks.reverse()
+    device = _device()
+    body, result = _run({"result": dict(blocks)}, endpoint="/6/t5/dev_only_iot_device_info_v2",
+                        policy=_policy(device=device))
+
+    petkit = body["result"]["petkit"]
+    assert petkit["mqttHost"] == petkit["standbyMqttHost"] == petkit["mqttEndpoint"] == MQTT_HOST
+    assert petkit["mqttIp"] == petkit["standbyMqttIp"] == ""
+    assert petkit["productKey"] == device.mqtt_product_key
+    assert body["result"]["ali"]["mqttHost"] == MQTT_HOST
+    text = json.dumps(body)
+    for upstream in ("petsecret", "alisecret", "petkey", "alikey", "backup.example",
+                     "203.0.113", "other.example", "iot-06z00upstream"):
+        assert upstream not in text
+
+    assert result.captured["mqtt"] == {
+        "mqtt_host": "iot-06z00upstream.mqtt.iothub.aliyuncs.com",
+        "product_key": "alikey", "device_name": "aliname", "device_secret": "alisecret",
+        "region_id": "eu-central-1", "iot_instance_id": "iot-06z00upstream",
+    }
+
+
+def test_the_fallback_addresses_are_recorded_like_the_rest():
+    _, result = _run({"result": {"petkit": PETKIT_BROKER}})
+    [record] = [r for r in result.records if r.rule == RULE_MQTT]
+    assert record.original["standbyMqttHost"] == "backup.example:33882"
+    assert record.original["mqttIp"] == "203.0.113.1"
+    assert record.replacement["standbyMqttHost"] == MQTT_HOST
+    assert record.replacement["mqttIp"] == ""
+
+
+def test_a_petkit_platform_block_alone_is_never_captured():
+    """`mqtt/upstream.py` dials Aliyun; PetKit's own broker identity is no use
+    to it, and dialling Aliyun with it would only be refused."""
+    body, result = _run({"result": {"petkit": PETKIT_BROKER}})
+    assert "mqtt" not in result.captured
+    assert "petsecret" not in json.dumps(body)
+
+
+def test_an_incomplete_ali_identity_never_borrows_the_petkit_host():
+    _, result = _run({"result": {
+        "ali": {"productKey": "alikey", "deviceName": "aliname", "deviceSecret": "alisecret"},
+        "petkit": {"iotPlatform": "PETKIT", "mqttHost": "pet.example"},
+    }})
+    assert result.captured["mqtt"]["product_key"] == "alikey"
+    assert result.captured["mqtt"]["mqtt_host"] == ""
+
+
+def test_two_unlabelled_identities_that_disagree_are_not_captured():
+    """Neither says which platform it is, so picking one is a guess."""
+    _, result = _run({"result": {
+        "a": {"productKey": "pk1", "deviceName": "dn1", "deviceSecret": "s1", "mqttHost": "h1"},
+        "b": {"productKey": "pk2", "deviceName": "dn2", "deviceSecret": "s2", "mqttHost": "h2"},
+    }})
+    assert "mqtt" not in result.captured
+
+
+def test_an_ambiguous_split_host_is_left_empty():
+    _, result = _run({"result": {
+        "ali": {"productKey": "alikey", "deviceName": "aliname", "deviceSecret": "alisecret"},
+        "x": {"mqttHost": "h1.example"},
+        "y": {"mqttHost": "h2.example"},
+    }})
+    assert result.captured["mqtt"]["mqtt_host"] == ""
+
+
+def test_mqtt_address_fields_are_redacted_even_when_standalone():
+    body, result = _run({"result": {"standbyMqttHost": "remote.example", "mqttIp": "203.0.113.3",
+                                    "mqttServers": ["a.example", "b.example"],
+                                    "mqttIps": ["203.0.113.4"]}})
+    assert body["result"] == {"standbyMqttHost": MQTT_HOST, "mqttIp": "",
+                              "mqttServers": [MQTT_HOST], "mqttIps": []}
+    assert [r.rule for r in result.records] == [RULE_MQTT]
+    # An address is not an identity: nothing to capture.
+    assert "mqtt" not in result.captured
+
+
+def test_generic_address_keys_count_only_inside_a_credential_block():
+    """`host`, `serverIp`, `endpoint` are broker addresses beside `iotPlatform`
+    or a credential, and somebody else's anywhere else."""
+    body, _ = _run({"result": {
+        "broker": {"iotPlatform": "ALI", "host": "h.example", "serverIp": "203.0.113.9",
+                   "endpoint": "e.example", "regionId": "eu-central-1"},
+        "other": {"host": "h.example", "endpoint": "oss-eu-central-1.aliyuncs.com",
+                  "standbyDomain": "petkit-storage.example", "bucket": "b"},
+    }})
+    assert body["result"]["broker"] == {"iotPlatform": "ALI", "host": MQTT_HOST, "serverIp": "",
+                                        "endpoint": MQTT_HOST, "regionId": "eu-central-1"}
+    assert body["result"]["other"] == {"host": "h.example",
+                                       "endpoint": "oss-eu-central-1.aliyuncs.com",
+                                       "standbyDomain": "petkit-storage.example", "bucket": "b"}
+
+
+def test_look_alike_key_names_are_not_addresses():
+    """The suffix is matched at a word boundary: `zip` is not an `ip`."""
+    node = {"iotPlatform": "ALI", "productKey": "pk", "zip": "75001", "membership": "gold",
+            "hostname": "n", "regionId": "eu-central-1"}
+    body, _ = _run({"result": node})
+    assert {k: body["result"][k] for k in ("zip", "membership", "hostname", "regionId")} \
+        == {"zip": "75001", "membership": "gold", "hostname": "n", "regionId": "eu-central-1"}
+
+
+def test_partial_credentials_are_redacted():
+    """No `deviceName`, no `mqttHost`: the old trigger matched nothing, and the
+    upstream secret reached the device."""
+    device = _device()
+    body, result = _run({"result": {"deviceSecret": "cloudsecret", "productKey": "cloudkey"}},
+                        policy=_policy(device=device))
+    assert body["result"] == {"deviceSecret": device.mqtt_device_secret,
+                              "productKey": device.mqtt_product_key}
+    # Captured, but incomplete — which the middleware refuses to store.
+    assert result.captured["mqtt"]["device_name"] == ""
+    assert result.captured["mqtt"]["mqtt_host"] == ""
+
+
+@pytest.mark.parametrize("key", ["productKey", "deviceSecret"])
+def test_either_credential_alone_fires_the_rule(key):
+    body, _ = _run({"result": {key: "cloudvalue"}})
+    assert "cloudvalue" not in json.dumps(body)
+
+
+def test_a_lone_device_name_is_not_a_credential():
+    body, result = _run({"result": {"deviceName": "Kitchen box"}})
+    assert body["result"] == {"deviceName": "Kitchen box"}
+    assert result.records == []
+
+
+def test_redact_mqtt_rewrites_broker_addresses_in_nested_content():
+    """A downlink carries its JSON in `params.content` as a STRING."""
+    raw = json.dumps({"method": "thing.service.set", "params": {"content": json.dumps({
+        "mqttIp": "203.0.113.5", "standbyMqttHost": "backup.example",
+        "productKey": "cloudkey", "deviceSecret": "cloudsecret"})}}).encode()
+    device = _device()
+    result = redact_mqtt(raw, topic="/sys/pk/dn/thing/service/set",
+                         policy=_policy(device=device))
+    inner = json.loads(json.loads(result.body)["params"]["content"])
+    assert inner == {"mqttIp": "", "standbyMqttHost": MQTT_HOST,
+                     "productKey": device.mqtt_product_key,
+                     "deviceSecret": device.mqtt_device_secret}
+
+
+def test_redact_mqtt_captures_only_the_ali_block_too():
+    raw = json.dumps({"params": {"petkit": PETKIT_BROKER, "ali": ALI_BROKER}}).encode()
+    result = redact_mqtt(raw, topic="/sys/pk/dn/thing/service/set", policy=_policy())
+    assert result.captured["mqtt"]["product_key"] == "alikey"
+    assert "petsecret" not in result.body.decode()
+
+
+def test_flat_esp32_reply_has_its_upstream_instance_id_replaced():
+    """The flat shape PetKit answers a T4 with, carrying an `iotInstanceId`
+    distinct from its `productKey` — both must be the key we hand out, and the
+    standby host must follow the same broker decision as `mqttHost`."""
+    device = Device(device_type="t4", petkit_id=400062421, serial_number="SNT4")
+    flat = {"result": {
+        "id": 400062421, "deviceName": "realdn", "deviceSecret": "realsecret",
+        "iotPlatform": "ALI", "productKey": "a54dw3GX0NZ", "iotInstanceId": "iot-06z00upstream",
+        "mqttHost": "a54dw3GX0NZ.iot-as-mqtt.eu-central-1.aliyuncs.com",
+        "standbyMqttHost": "backup.example", "regionId": "eu-central-1",
+    }}
+    body, result = _run(flat, endpoint="/6/t4/dev_iot_device_info", policy=_policy(device=device))
+    block = body["result"]
+    handed_host = "petkit-local-http.iot-as-mqtt.eu-central-1.aliyuncs.com"
+    assert block["productKey"] == block["iotInstanceId"] == payloads.HTTP_ONLY_PRODUCT_KEY
+    assert block["mqttHost"] == block["standbyMqttHost"] == handed_host
+    assert "iot-06z00upstream" not in json.dumps(body)
+    assert result.captured["mqtt"]["iot_instance_id"] == "iot-06z00upstream"
+    assert result.captured["mqtt"]["product_key"] == "a54dw3GX0NZ"
+
+
 def test_a_dropped_result_keeps_the_key_the_firmware_expects():
     """Every endpoint's answer has a `result`; shipping a body without one is a
     shape no device has ever been sent."""
