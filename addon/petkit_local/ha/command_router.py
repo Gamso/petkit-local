@@ -135,6 +135,17 @@ async def deliver_command(device: Device, suffix: str, envelope: Any,
     return DELIVERED_QUEUED
 
 
+def _command_target(topic: str) -> tuple[int, str] | None:
+    """`(device_id, suffix)` of a `petkit-local/{id}/cmd/{suffix}` topic, else None."""
+    parts = topic.split("/")
+    if len(parts) != 4 or parts[0] != "petkit-local" or parts[2] != "cmd":
+        return None
+    device_id = to_int(parts[1], None)
+    if device_id is None:
+        return None
+    return device_id, parts[3]
+
+
 class CommandRouter:
     """Applies Home Assistant's writes to devices and BLE accessories.
 
@@ -164,6 +175,11 @@ class CommandRouter:
         # Optional real-time downstream sink (the MQTT bridge). Used to push
         # settings changes to the device as Aliyun property.set messages.
         self._command_sink: MQTTBridge | None = None
+        #: BLE writes in flight off `consume_commands`, held so none is
+        #: garbage-collected mid-wait, and one lock per accessory so two writes
+        #: to it still go out in the order HA sent them (#161).
+        self._ble_tasks: set[asyncio.Task[None]] = set()
+        self._ble_locks: dict[int, asyncio.Lock] = {}
 
     def set_command_sink(self, sink: MQTTBridge) -> None:
         """Wire the MQTT bridge so HA setting changes reach the device in real time."""
@@ -195,6 +211,10 @@ class CommandRouter:
                 must therefore propagate to the reconnect handler.
         """
         async for message in messages:
+            ble_id = self._ble_target(message)
+            if ble_id is not None:
+                self._dispatch_ble_write(ble_id, message)
+                continue
             try:
                 await self.handle_command(message)
             except asyncio.CancelledError:
@@ -204,6 +224,50 @@ class CommandRouter:
             except Exception:
                 log.exception("Dropped HA command on %s: %s", message.topic,
                               excerpt(getattr(message, "payload", b""), PAYLOAD_LOG_CHARS))
+
+    def _ble_target(self, message: Any) -> int | None:
+        """The accessory id a command is for, or None for anything else.
+
+        An id the device registry does not hold is an accessory's (see
+        `handle_command`); an unknown one is still dispatched as one, and
+        `handle_command` logs it there.
+        """
+        target = _command_target(str(message.topic))
+        if target is None or self._registry.get(target[0]) is not None:
+            return None
+        return target[0]
+
+    def _dispatch_ble_write(self, ble_id: int, message: Any) -> None:
+        """Run one accessory command off the consume loop.
+
+        A BLE write waits for its parent to report the accessory linked
+        (`mqtt/ble_relay.py::BLE_LINK_WAIT_SECONDS`, up to 20 s), and awaited
+        inline that wait held up every HA command behind it, for every device.
+        Tasks for one accessory take its lock in the order they were created
+        (asyncio runs new tasks FIFO and `Lock` wakes waiters FIFO), so its
+        writes still leave in order; other accessories and devices do not wait.
+        """
+        lock = self._ble_locks.setdefault(ble_id, asyncio.Lock())
+        task = asyncio.create_task(self._run_ble_write(lock, message),
+                                   name=f"ble-write-{ble_id}")
+        self._ble_tasks.add(task)
+        task.add_done_callback(self._ble_tasks.discard)
+
+    async def _run_ble_write(self, lock: asyncio.Lock, message: Any) -> None:
+        """One dispatched accessory command; never lets an exception escape."""
+        async with lock:
+            try:
+                await self.handle_command(message)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("Dropped HA command on %s: %s", message.topic,
+                              excerpt(getattr(message, "payload", b""), PAYLOAD_LOG_CHARS))
+
+    async def drain_ble_writes(self) -> None:
+        """Wait for every dispatched accessory command to finish."""
+        while self._ble_tasks:
+            await asyncio.gather(*list(self._ble_tasks), return_exceptions=True)
 
     async def _handle_ble_command(self, ble_id: int, entity: Any, message: Any) -> None:
         """Apply one HA command to a BLE accessory, through its parent.
@@ -260,14 +324,10 @@ class CommandRouter:
         entity is logged — that one means HA and the registry disagree.
         """
         topic = str(message.topic)
-        parts = topic.split("/")
-        if len(parts) != 4 or parts[0] != "petkit-local" or parts[2] != "cmd":
+        target = _command_target(topic)
+        if target is None:
             return
-
-        device_id = to_int(parts[1], None)
-        if device_id is None:
-            return
-        suffix = parts[3]
+        device_id, suffix = target
 
         device = self._registry.get(device_id)
         entity = self._entity_index.get(device_id, {}).get(suffix)

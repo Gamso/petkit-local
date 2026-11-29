@@ -9,6 +9,8 @@ no longer polls waits forever.
 The BLE half is the same question one hop further: an accessory has no session
 of its own, so its write is a frame through whichever WiFi device relays for it.
 """
+import asyncio
+
 from petkit_local.devices.ble import (
     CMD_RESET_FILTER, CMD_SET_MODE, BLERegistry, w5_mode_payload,
 )
@@ -291,3 +293,85 @@ async def test_an_unpaired_accessory_with_a_stale_index_is_dropped():
     await _send(pub, FOUNTAIN_ID, suffix, b"OFF")
 
     assert bridge.ble == []
+
+
+# --- a BLE write does not hold up the consume loop (#161) -------------------
+
+
+class SlowBleBridge(FakeBridge):
+    """A sink whose BLE writes take as long as the relay link does.
+
+    `delays` is consumed one per write; a write waits until it is released or
+    its delay ends, the way `publish_ble_command` waits for `ble_relay_over`.
+    """
+
+    def __init__(self, delays=()):
+        super().__init__()
+        self.delays = list(delays)
+        self.release = asyncio.Event()
+
+    async def publish_ble_command(self, device, ble, cmd, payload):
+        delay = self.delays.pop(0) if self.delays else None
+        if delay is None:
+            await self.release.wait()
+        else:
+            await asyncio.sleep(delay)
+        return await super().publish_ble_command(device, ble, cmd, payload)
+
+
+async def _stream(*messages):
+    for message in messages:
+        yield message
+
+
+async def test_a_waiting_ble_write_does_not_delay_another_devices_command():
+    bridge = SlowBleBridge()
+    fountain, pub = await _fountain_setup(bridge=bridge)
+    parent = pub._commands._registry.get(PARENT_ID)
+    parent.mqtt_connected = True
+    await pub.publish_discovery(parent)
+    index = pub._commands._entity_index[PARENT_ID]
+    switch = next(s for s, e in index.items()
+                  if e.component == "switch" and e.value_path.startswith("settings."))
+
+    await asyncio.wait_for(pub._commands.consume_commands(_stream(
+        FakeMessage(f"petkit-local/{FOUNTAIN_ID}/cmd/{_suffix(pub, 'w5_mode')}", b"smart"),
+        FakeMessage(f"petkit-local/{PARENT_ID}/cmd/{switch}", b"ON"),
+    )), 1.0)
+    assert [d for d, _, _ in bridge.to_device] == [PARENT_ID], \
+        "the device's command waited behind the accessory's link"
+    assert bridge.ble == []
+
+    bridge.release.set()
+    await asyncio.wait_for(pub._commands.drain_ble_writes(), 1.0)
+    assert bridge.ble == [(PARENT_ID, FOUNTAIN_ID, CMD_SET_MODE, w5_mode_payload(1, 2))]
+    assert fountain.state["states"]["mode"] == 2
+
+
+async def test_two_writes_to_one_accessory_keep_their_order():
+    """The first write is the slow one: dispatched concurrently with no lock,
+    the second would overtake it."""
+    bridge = SlowBleBridge(delays=[0.1, 0.0])
+    fountain, pub = await _fountain_setup(bridge=bridge)
+    mode = _suffix(pub, "w5_mode")
+
+    await pub._commands.consume_commands(_stream(
+        FakeMessage(f"petkit-local/{FOUNTAIN_ID}/cmd/{mode}", b"smart"),
+        FakeMessage(f"petkit-local/{FOUNTAIN_ID}/cmd/{mode}", b"normal"),
+    ))
+    await asyncio.wait_for(pub._commands.drain_ble_writes(), 1.0)
+    assert [p for _, _, _, p in bridge.ble] == [w5_mode_payload(1, 2), w5_mode_payload(1, 1)]
+    assert fountain.state["states"]["mode"] == 1
+
+
+async def test_a_failing_ble_write_is_logged_not_raised(caplog):
+    class Broken(FakeBridge):
+        async def publish_ble_command(self, device, ble, cmd, payload):
+            raise RuntimeError("boom")
+
+    _, pub = await _fountain_setup(bridge=Broken())
+    await pub._commands.consume_commands(_stream(
+        FakeMessage(f"petkit-local/{FOUNTAIN_ID}/cmd/{_suffix(pub, 'w5_mode')}", b"smart")))
+    await pub._commands.drain_ble_writes()
+    assert "Dropped HA command" in caplog.text
+    assert not pub._commands._ble_tasks
