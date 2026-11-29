@@ -713,6 +713,78 @@ async def test_credentials_split_across_two_objects_are_merged():
         await up.close()
 
 
+class _StoredCreds:
+    def __init__(self):
+        self.stored = {}
+
+    def put(self, petkit_id, creds):
+        self.stored[petkit_id] = creds
+
+
+async def test_a_dual_broker_reply_hides_both_and_stores_only_aliyun():
+    """Issue #162: standby and IP broker fields reached the device, and the
+    stored identity could be PetKit's broker's, or half of each."""
+    async def cloud(request):
+        return web.json_response({"result": {
+            "petkit": {"iotPlatform": "PETKIT", "productKey": "petKey", "deviceName": "petName",
+                       "deviceSecret": "petSecret", "mqttHost": "pet.example",
+                       "standbyMqttHost": "backup.example", "mqttIp": "203.0.113.1",
+                       "standbyMqttIp": "203.0.113.2"},
+            "ali": {"iotPlatform": "ALI", "productKey": "aliKey", "deviceName": "aliName",
+                    "deviceSecret": "aliSecret",
+                    "mqttHost": "iot-06z00x.mqtt.iothub.aliyuncs.com"},
+        }})
+
+    creds = _StoredCreds()
+    up, base = await _cloud(cloud)
+    client, _ = await _device_app(_config(proxy_upstream=base), creds=creds)
+    try:
+        await _register(client)
+        client.app[device_keys.CONFIG]["proxy_mode"] = True
+
+        r = await client.post("/6/t5/dev_only_iot_device_info_v2", headers=HDR)
+        text = await r.text()
+        for upstream in ("backup.example", "203.0.113", "pet.example", "petSecret",
+                         "aliSecret", "iothub.aliyuncs.com"):
+            assert upstream not in text
+        petkit = (await r.json())["result"]["petkit"]
+        assert petkit["standbyMqttHost"] == petkit["mqttHost"]
+        assert petkit["mqttIp"] == petkit["standbyMqttIp"] == ""
+        assert creds.stored[100]["product_key"] == "aliKey"
+        assert creds.stored[100]["device_secret"] == "aliSecret"
+        assert creds.stored[100]["mqtt_host"] == "iot-06z00x.mqtt.iothub.aliyuncs.com"
+    finally:
+        await close_proxy_session(client.app)
+        await client.close()
+        await up.close()
+
+
+async def test_partial_credentials_are_hidden_and_not_stored():
+    """`{productKey, deviceSecret}` with no name and no host matched nothing,
+    so the upstream secret went straight to the device."""
+    async def cloud(request):
+        return web.json_response({"result": {"productKey": "cloudKey",
+                                             "deviceSecret": "cloudSecret",
+                                             "standbyMqttHost": "backup.example"}})
+
+    creds = _StoredCreds()
+    up, base = await _cloud(cloud)
+    client, _ = await _device_app(_config(proxy_upstream=base), creds=creds)
+    try:
+        await _register(client)
+        client.app[device_keys.CONFIG]["proxy_mode"] = True
+
+        r = await client.post("/6/t5/dev_only_iot_device_info", headers=HDR)
+        text = await r.text()
+        assert "cloudKey" not in text and "cloudSecret" not in text
+        assert "backup.example" not in text
+        assert creds.stored == {}
+    finally:
+        await close_proxy_session(client.app)
+        await client.close()
+        await up.close()
+
+
 async def test_a_200_carrying_petkits_refusal_is_served_locally():
     """The failure that showed up on hardware. PetKit answers a taken-over
     device with HTTP 200 + `{"error": {"code": 704}}` on every session-bearing

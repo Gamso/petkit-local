@@ -8,6 +8,8 @@ endpoint sets live here too, beside the rules that name them. The walker
 """
 from __future__ import annotations
 
+import re
+from dataclasses import dataclass
 from typing import Any
 
 from petkit_local.ai.cloud_faces import cloud_face_filename
@@ -120,6 +122,27 @@ _SERVER_KEYS = ("apiServers", "ipServers", "dns")
 #: flat shape (`devices/payloads.py::to_iot_device_info` / `_flat`).
 _MQTT_CRED_KEYS = ("productKey", "deviceName", "deviceSecret")
 
+#: Either of these ALONE is enough to fire the MQTT rule. `deviceName` is not:
+#: it is the one member of the trio that is not a credential, and a generic
+#: enough name to turn up elsewhere. A `{productKey, deviceSecret}` pair with
+#: no name and no host is still the upstream's secret (issue #162).
+_MQTT_TRIGGER_KEYS = ("mqttHost", "productKey", "deviceSecret")
+
+#: The suffix that makes a key an ADDRESS — where a device could be sent.
+#: Matched at a word boundary (start of the name, `_`/`-`/`.`, or a camelCase
+#: hump), so `standbyMqttHost` and `mqtt_ip` match but `zip` or `membership`
+#: never do. On its own a suffix proves nothing; `_mqtt_address_keys` adds the
+#: context that makes it a BROKER address.
+_ADDRESS_SUFFIX = r"(?:hosts?|ips?|address(?:es)?|endpoints?|servers?)"
+_ADDRESS_KEY_RE = re.compile(
+    rf"(?:(?i:(?:^|[_.\-]|mqtt){_ADDRESS_SUFFIX})"
+    r"|[a-z0-9](?:Hosts?|Ips?|IPs?|Address(?:es)?|Endpoints?|Servers?))$"
+)
+#: Of those, the ones that hold an IP literal. Blanked rather than pointed at
+#: our host: an IP field may reject a hostname, and an empty one only leaves
+#: the device on the `mqttHost` it was handed beside it.
+_IP_KEY_RE = re.compile(r"ip(?:s|address(?:es)?)?$", re.IGNORECASE)
+
 
 # --- the rules --------------------------------------------------------------
 
@@ -230,27 +253,30 @@ def _match_server(node: dict, path: str, policy: RedactionPolicy,
 
 def _match_mqtt(node: dict, path: str, policy: RedactionPolicy,
                 out: RedactionResult) -> dict:
-    """`mqttHost` and the credential trio — where the device's MQTT goes.
+    """`mqttHost`, the credentials and every broker address — where MQTT goes.
 
     Keyed on the containing object, which covers the `ali`-wrapped and the flat
-    shape with one rule. The upstream values are CAPTURED rather than merely
-    dropped: they are the real Aliyun endpoint and credentials, and this is the
-    only place they can be learned, because the ones the device actually uses
-    were minted by us (`http/handlers/iot_device_info.py`).
+    shape with one rule. It fires on `mqttHost`, `productKey` or `deviceSecret`
+    alone, and on any broker ADDRESS key (`_mqtt_address_keys`): a standby host
+    or a bare broker IP hands the device a way back to PetKit's broker just as
+    surely as `mqttHost` does (issue #162). Host-like addresses get our host,
+    IP-like ones are blanked.
+
+    The upstream values are CAPTURED rather than merely dropped: they are the
+    real Aliyun endpoint and credentials, and this is the only place they can
+    be learned, because the ones the device actually uses were minted by us
+    (`http/handlers/iot_device_info.py`). Each matching object is only a
+    CANDIDATE here; `select_mqtt_capture` picks the identity once the whole
+    body has been walked, because only then can it see every platform's block.
     """
     device = policy.device
     if device is None:
         return node
-    has_host = "mqttHost" in node
-    has_creds = all(k in node for k in _MQTT_CRED_KEYS)
-    if not has_host and not has_creds:
+    address_keys = _mqtt_address_keys(node)
+    if not address_keys and not any(k in node for k in _MQTT_TRIGGER_KEYS) \
+            and not all(k in node for k in _MQTT_CRED_KEYS):
         return node
 
-    # MERGED, never overwritten. The host and the credential trio can arrive in
-    # two different objects of one reply — `mqttHost` beside an `ali` block that
-    # holds the rest — and this rule matches either alone, so assigning would let
-    # the second match blank out what the first found. A half-captured identity
-    # is worse than none: `mqtt/upstream.py` would dial an empty host forever.
     found = {
         "mqtt_host": node.get("mqttHost", ""),
         "product_key": node.get("productKey", ""),
@@ -260,10 +286,7 @@ def _match_mqtt(node: dict, path: str, policy: RedactionPolicy,
         "iot_instance_id": node.get("iotInstanceId", ""),
     }
     if any(found.values()):
-        captured = out.captured.setdefault("mqtt", {})
-        for key, value in found.items():
-            if value or key not in captured:
-                captured[key] = value
+        out.mqtt_candidates.append(_MqttCandidate(path, _platform(node, path), found))
 
     ours = {
         "mqttHost": device.resolve_mqtt_host(policy.mqtt_host),
@@ -276,6 +299,8 @@ def _match_mqtt(node: dict, path: str, policy: RedactionPolicy,
     if handed:
         product_key, ours["mqttHost"] = handed
         ours["productKey"] = ours["iotInstanceId"] = product_key
+    for key in address_keys:
+        ours[key] = _address_replacement(key, node[key], ours["mqttHost"])
     patched = dict(node)
     original = {}
     for key, value in ours.items():
@@ -290,6 +315,133 @@ def _match_mqtt(node: dict, path: str, policy: RedactionPolicy,
         note="upstream tried to repoint the device's broker",
     ))
     return patched
+
+
+def _mqtt_address_keys(node: dict) -> list[str]:
+    """The keys of `node` that name a BROKER address, `mqttHost` aside.
+
+    A key qualifies when its name ends in an address suffix (`_ADDRESS_KEY_RE`)
+    AND something says the address is a broker's: the name itself contains
+    `mqtt` (`standbyMqttHost`, `mqttIp`, `mqttEndpoint`), or the object it sits
+    in is a credential block — it carries `iotPlatform`, a credential that fires
+    the rule, or the whole trio. Without that context a `host` or `endpoint` is
+    somebody else's: the STS `capability[]` entries carry an `endpoint` that is
+    `_match_oss_sts`'s business, not this rule's.
+
+    `_SERVER_KEYS` are excluded so an `ipServers` that happens to sit in a
+    credential block keeps the API base `_match_server` already gave it. A value
+    that is an object is left to the walker, which descends into it.
+    """
+    in_block = (
+        "iotPlatform" in node
+        or "productKey" in node or "deviceSecret" in node
+        or all(k in node for k in _MQTT_CRED_KEYS)
+    )
+    keys = []
+    for key, value in node.items():
+        if not isinstance(key, str) or key == "mqttHost" or key in _SERVER_KEYS:
+            continue
+        if isinstance(value, dict) or not _ADDRESS_KEY_RE.search(key):
+            continue
+        if "mqtt" in key.lower() or in_block:
+            keys.append(key)
+    return keys
+
+
+def _address_replacement(key: str, value: Any, host: str) -> Any:
+    """What one broker address key becomes: our host, or blank for an IP.
+
+    A list stays a list — `[host]` or `[]` — so a device iterating over a
+    server list finds the shape it expects.
+    """
+    is_ip = bool(_IP_KEY_RE.search(key))
+    if isinstance(value, list):
+        return [] if is_ip else [host]
+    return "" if is_ip else host
+
+
+# --- choosing the captured upstream identity --------------------------------
+
+
+@dataclass
+class _MqttCandidate:
+    """One object `_match_mqtt` matched, and what it would contribute."""
+
+    path: str
+    #: `iotPlatform`, upper-cased, or inferred from the key the block sits
+    #: under (`ali` / `petkit`); empty when nothing says.
+    platform: str
+    found: dict[str, Any]
+
+    @property
+    def is_identity(self) -> bool:
+        """Whether it carries a credential, not just an address."""
+        return any(self.found[k] for k in ("product_key", "device_name", "device_secret"))
+
+
+#: The platform `mqtt/upstream.py` can actually dial: Aliyun IoT, signed with
+#: `compute_aliyun_sign`. A block for any other platform is never captured.
+_ALI_PLATFORM = "ALI"
+
+#: The keys a dual-broker reply nests its blocks under, when the block itself
+#: does not say which platform it is.
+_PLATFORM_BY_KEY = {"ali": "ALI", "petkit": "PETKIT"}
+
+
+def _platform(node: dict, path: str) -> str:
+    """The broker platform a credential block belongs to, or ''."""
+    declared = node.get("iotPlatform")
+    if isinstance(declared, str) and declared.strip():
+        return declared.strip().upper()
+    return _PLATFORM_BY_KEY.get(path.rsplit(".", 1)[-1].lower(), "")
+
+
+def select_mqtt_capture(out: RedactionResult) -> None:
+    """Pick the ONE upstream identity worth keeping, after a whole body is walked.
+
+    A reply can hold several broker blocks — `ali` with `iotPlatform: ALI` and
+    `petkit` with `PETKIT`, each with a full trio — and merging them block over
+    block captured PETKIT's identity, or half of each (issue #162). So identity
+    fields come from a single block, never several:
+
+    1. the first ALI block carrying a credential (by `iotPlatform`, or by
+       sitting under an `ali` key) — the Aliyun broker is what
+       `mqtt/upstream.py` dials, `*.iothub.aliyuncs.com`;
+    2. failing that, an unlabelled one, but only if every unlabelled block
+       agrees on `productKey` — two different ones is a guess, not a capture;
+    3. never a block of any other platform. Nothing is captured instead.
+
+    The other blocks then fill the fields the chosen block lacks — the split
+    reply that puts `mqttHost` beside an `ali` block holding the rest — MERGED,
+    never overwritten, and only from blocks that are not another platform's and
+    name no other `productKey`.
+    A host that could be either of two different ones is left empty: a
+    half-captured identity is refused downstream
+    (`middleware/proxy.py::_remember_upstream_credentials`), a wrong one dialled.
+    """
+    candidates = out.mqtt_candidates
+    identities = [c for c in candidates if c.is_identity]
+    ali = [c for c in identities if c.platform == _ALI_PLATFORM]
+    unlabelled = [c for c in identities if not c.platform]
+    if ali:
+        chosen = ali[0]
+    elif unlabelled and len({c.found["product_key"] for c in unlabelled}) == 1:
+        chosen = unlabelled[0]
+    else:
+        return
+
+    captured = dict(chosen.found)
+    product_key = chosen.found["product_key"]
+    fillers = [c for c in candidates if c is not chosen
+               and c.platform in ("", chosen.platform)
+               and c.found["product_key"] in ("", product_key)]
+    for key in captured:
+        if captured[key]:
+            continue
+        values = {c.found[key] for c in fillers if c.found[key]}
+        if len(values) == 1:
+            captured[key] = values.pop()
+    out.captured["mqtt"] = captured
 
 
 def _match_oss_sts(node: dict, path: str, policy: RedactionPolicy,

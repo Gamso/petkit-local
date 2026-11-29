@@ -101,6 +101,10 @@ class RedactionResult:
     #: follows, so `{"result": ...run_cmd...}` plus one stray byte is a body
     #: Python refuses and the device obeys.
     unreadable: bool = False
+    #: Every object the MQTT rule matched, in walk order — `rules._MqttCandidate`.
+    #: Scratch state for `rules.select_mqtt_capture`, which turns it into
+    #: `captured["mqtt"]` once the whole body has been seen.
+    mqtt_candidates: list[Any] = field(default_factory=list, repr=False)
 
     @property
     def blocked(self) -> list[Redaction]:
@@ -180,6 +184,7 @@ from petkit_local.http.redact.rules import (
     _match_rce,
     _match_secret,
     _match_server,
+    select_mqtt_capture,
 )
 from petkit_local.http.redact.walker import (
     _walk,
@@ -213,6 +218,7 @@ __all__ = [
     "cloud_error",
     "redact_body",
     "redact_mqtt",
+    "select_mqtt_capture",
     "_DROP",
     "_Drop",
     "_MQTT_CRED_KEYS",
@@ -306,6 +312,7 @@ def redact_body(body: bytes, *, endpoint: str, policy: RedactionPolicy) -> Redac
         return result
 
     cleaned = _walk(data, "", policy, result, in_list=False)
+    select_mqtt_capture(result)
     if cleaned is _DROP:
         # The whole body was one hostile object. Answer the way an unhandled
         # endpoint is answered rather than sending nothing: firmware treats a
@@ -335,6 +342,7 @@ def redact_mqtt(payload: bytes, *, topic: str, policy: RedactionPolicy) -> Redac
 
     result = RedactionResult(payload)
     cleaned = _walk(data, "", policy, result, in_list=False)
+    select_mqtt_capture(result)
     if cleaned is _DROP:
         cleaned = {}
     # COMPACT, no whitespace: this frame is republished to the device, whose
