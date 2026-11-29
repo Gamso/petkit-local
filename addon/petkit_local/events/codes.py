@@ -2023,7 +2023,13 @@ BLE_OPCODES: dict[int, BleOpcode] = {
         note="Answered with a bare `01` on the same cmd. A CTW3 adds a suspend "
              "byte the W5 family does not have: `[power, suspend, mode]`, and "
              "PetKit's Pause button restates the current mode, 3 on battery, "
-             "with suspend flipped (`changePauseState`). See `CTW3_MODES`."),
+             "with suspend flipped (`changePauseState`). See `CTW3_MODES`. "
+             "The W5 family's is `[power, mode]` (mode 1 normal, 2 smart), "
+             "not the `[mode, 0]` once sent here, which a W5 acked and "
+             "ignored: field-verified by a third party on an EverSweet 3 Pro "
+             "behind a D4SH (alex-so-3/petkit-local#60), not by us. The ack "
+             "proves nothing -- any well-framed 220 gets `01` -- and a frame "
+             "sent before the parent's `ble_relay_over(result 0)` is lost."),
     221: BleOpcode(
         name="set_config", label="Write settings", direction=BLE_TO_ACCESSORY,
         grade=INFERRED, send=BLE_SEND_WRITE,

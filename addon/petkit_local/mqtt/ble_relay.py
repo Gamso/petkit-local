@@ -64,6 +64,26 @@ log = logging.getLogger(__name__)
 #: Confirmed working at 30 on a CTW3 behind a D4SH; the unit is inferred.
 BLE_SESSION_HOLD_SECONDS = 30
 
+#: Seconds a write waits for the parent to report the accessory linked before
+#: its frame goes out anyway.
+#:
+#: The parent acknowledges `connect` as soon as it STARTS connecting
+#: (`ble_relay_start action 1`); only `ble_relay_over action 1, result 0` (or
+#: the accessory's own 251/252, which shares its `event_id`) means the radio
+#: has actually reached the accessory. A frame published before that is
+#: forwarded into nothing, and the parent acks it all the same -- reads look
+#: healthy because a poll sends no frame. Field-verified by a third party on a
+#: W5 and a CTW3 behind a D4SH (alex-so-3/petkit-local#60), where a sleeping
+#: CTW3 took ~14 s to link: 20 covers that and still ends inside the session
+#: the `connect` asks the parent to hold.
+BLE_LINK_WAIT_SECONDS = 20.0
+
+#: Where an accessory's relay link stands, as far as the parent has said.
+_LINK_PENDING = "pending"   # a connect is out (or a hang-up) and nothing settled it
+_LINK_UP = "up"             # relay_over result 0, or a 251/252
+_LINK_FAILED = "failed"     # relay_over action 1 with a non-zero result
+_LINK_ENDED = "ended"       # the parent's relay_over action 0: the session is gone
+
 #: Two link-up reports for one accessory this close together are one link-up.
 #:
 #: The parent reports a link twice over — `ble_relay_over` and, ~0.3 s later, a
@@ -202,7 +222,8 @@ class BLERelay:
                  ble_registry: BLERegistry | None = None,
                  ha_publisher: HAPublisher | None = None,
                  event_store: EventStore | None = None,
-                 hub: EventHub | None = None) -> None:
+                 hub: EventHub | None = None,
+                 link_wait_seconds: float = BLE_LINK_WAIT_SECONDS) -> None:
         self._bridge = bridge
         self._registry = registry
         self._ble_registry = ble_registry
@@ -225,6 +246,47 @@ class BLERelay:
         #: Per parent, the relay session it holds: `(accessory id, since)`.
         #: One per parent, whichever accessory it is for: see `_open_session`.
         self._sessions: dict[int, tuple[int, float]] = {}
+        #: How long a write waits for the link (`BLE_LINK_WAIT_SECONDS`).
+        self.link_wait_seconds = link_wait_seconds
+        #: Per accessory, the relay link's state (`_LINK_*`) and the event a
+        #: write waits on: set whenever the state is anything but pending.
+        self._link_state: dict[int, str] = {}
+        self._link_settled: dict[int, asyncio.Event] = {}
+
+    # --- the relay link ---------------------------------------------------------
+
+    def _link_event(self, ble_id: int) -> asyncio.Event:
+        event = self._link_settled.get(ble_id)
+        if event is None:
+            event = self._link_settled[ble_id] = asyncio.Event()
+        return event
+
+    def _link_pending(self, ble_id: int) -> None:
+        """A link attempt (or a hang-up) is under way: writes must wait."""
+        self._link_state[ble_id] = _LINK_PENDING
+        self._link_event(ble_id).clear()
+
+    def _link_settle(self, ble_id: int, state: str) -> None:
+        """The parent said where the link stands: release every waiting write."""
+        self._link_state[ble_id] = state
+        self._link_event(ble_id).set()
+
+    async def _wait_for_link(self, ble: BLEDevice, deadline: float) -> str:
+        """Wait, until `deadline` (loop time), for the link to settle.
+
+        Returns the `_LINK_*` state it settled in, or `_LINK_PENDING` when the
+        deadline passed first. A link already settled returns at once: that is
+        the session this accessory is in being reused, and the `connect` that
+        opened it is what cleared the last one. Never raises.
+        """
+        event = self._link_event(ble.petkit_id)
+        if not event.is_set():
+            remaining = deadline - asyncio.get_running_loop().time()
+            try:
+                await asyncio.wait_for(event.wait(), timeout=max(remaining, 0.0))
+            except TimeoutError:
+                return _LINK_PENDING
+        return self._link_state.get(ble.petkit_id, _LINK_PENDING)
 
     def _open_session(self, device: Device) -> tuple[int, float] | None:
         """The relay session `device` still holds, as `(accessory id, since)`.
@@ -292,24 +354,51 @@ class BLERelay:
         as it is: a second `connect` is what `_open_session` exists to prevent.
         One it holds for ANOTHER accessory refuses the write until it ends.
 
+        And the frame waits for the link (#161). The parent acks `connect` when
+        it starts connecting, not when the accessory is reached, and a frame
+        sent in between is forwarded into nothing and acked anyway. So a write
+        waits for `ble_relay_over(result 0)` -- or the 251/252 that stands in
+        for it -- at most `link_wait_seconds`, then publishes regardless: a
+        parent that reports no link-up is not proven unable to deliver, and a
+        write that worked before this wait must not stop working because of it.
+        A link this session already confirmed is written into at once; a
+        session that ends while the write waits (our own hang-up landing) is
+        re-opened once, inside the same deadline. Every way the wait can end
+        unconfirmed is logged.
+
         Returns False when nothing could be sent, so a caller does not report
         success for a command that never left.
         """
         if not self._bridge.connected or not device.mqtt_connected:
-            return False
-        held = self._open_session(device)
-        if held is None:
-            if not await self._ble_connect(device, ble, action=1):
-                return False
-        elif held[0] != ble.petkit_id:
-            log.info("BLE cmd %d -> %s held back: parent %d is still relaying accessory %d",
-                     cmd, ble.ble_type, device.petkit_id, held[0])
             return False
         data = ble_command_frame(cmd, self._next_seq(ble), payload)
         if data is None:
             log.warning("No BLE opcode known for cmd %s (%s id=%d)",
                         cmd, ble.ble_type, ble.petkit_id)
             return False
+        deadline = asyncio.get_running_loop().time() + self.link_wait_seconds
+        link = _LINK_PENDING
+        for _attempt in range(2):
+            held = self._open_session(device)
+            if held is None:
+                if not await self._ble_connect(device, ble, action=1):
+                    return False
+            elif held[0] != ble.petkit_id:
+                log.info("BLE cmd %d -> %s held back: parent %d is still relaying accessory %d",
+                         cmd, ble.ble_type, device.petkit_id, held[0])
+                return False
+            link = await self._wait_for_link(ble, deadline)
+            if link != _LINK_ENDED:
+                break
+        if link == _LINK_PENDING:
+            log.warning("BLE link to %s (id=%d) not confirmed by parent %d within %.0f s - "
+                        "sending cmd %d anyway", ble.ble_type, ble.petkit_id,
+                        device.petkit_id, self.link_wait_seconds, cmd)
+        elif link != _LINK_UP:
+            log.warning("BLE link to %s (id=%d) %s on parent %d - sending cmd %d anyway",
+                        ble.ble_type, ble.petkit_id,
+                        "failed" if link == _LINK_FAILED else "ended",
+                        device.petkit_id, cmd)
         await self._publish_frame(device, ble, cmd, data)
         log.info("BLE cmd %d -> %s (mac=%s) via parent %d",
                  cmd, ble.ble_type, ble.mac, device.petkit_id)
@@ -384,11 +473,14 @@ class BLERelay:
         action = to_int(content.get("action"), None)
         result = to_int(content.get("result"), None)
         if action == 1 and result == 0:
+            self._link_settle(ble_dev.petkit_id, _LINK_UP)
             await self._read_on_link_up(device, ble_dev, _event_id(params))
         elif action == 1:
+            self._link_settle(ble_dev.petkit_id, _LINK_FAILED)
             log.info("%s (id=%d): parent %d could not bring the BLE link up (result %s)",
                      ble_dev.ble_type.upper(), ble_dev.petkit_id, device.petkit_id, result)
         elif action == 0:
+            self._link_settle(ble_dev.petkit_id, _LINK_ENDED)
             self._pending_reads.pop(ble_dev.petkit_id, None)
             self._finish_history(ble_dev)
             held = self._sessions.get(device.petkit_id)
@@ -411,6 +503,8 @@ class BLERelay:
         ble_dev = self._ble_registry.get_by_mac(mac) if isinstance(mac, str) and mac else None
         if ble_dev is not None:
             self._sessions[device.petkit_id] = (ble_dev.petkit_id, time.time())
+            # Connecting, not connected: a write waits for relay_over.
+            self._link_pending(ble_dev.petkit_id)
 
     async def request_ble_reading(self, device: Device, ble: BLEDevice) -> bool:
         """Ask the parent for a reading from this accessory, right now.
@@ -515,6 +609,10 @@ class BLERelay:
             },
             "version": "1.0.0",
         }
+        # Before the publish, so a relay_over handled the moment it is out is
+        # never cleared by this. A hang-up is pending too: the session is ours
+        # to write into again only once the parent's `action 0` says it ended.
+        self._link_pending(ble.petkit_id)
         if not await self._bridge.publish_service(device, "connect", envelope):
             return False
         if action:
@@ -600,14 +698,14 @@ class BLERelay:
         hypothetical: one D4SH in the 2026-08-11 capture relays two separate
         type-14 fountains.
 
-        TWO THINGS THIS DOES NOT DO, both visible in that capture and neither
-        fixed here because neither can be tested without the hardware:
+        TWO THINGS TO KNOW, both visible in that capture:
 
         * `ble_relay_over` is the completion of the CONNECT, not of the data
           exchange. The order is `connect(1)` -> `ble_relay_start(action=1)`
           -> `ble_relay_over(result=0)` -> and only THEN the response frames.
           Anything that treats `relay_over` as the end of a session would cut
-          off everything it was opened for.
+          off everything it was opened for -- and a write sent before it is
+          lost, which is why `publish_ble_command` waits for it.
         * A failed write is not retried. `result=6` on `action=1` means the
           link never came up (73 of 1081 attempts), and the one `cmd 221`
           write in that capture hit it: the frame was correct, the session
@@ -673,6 +771,7 @@ class BLERelay:
         # arrives first sends the reads and the other is recognised as the same
         # link-up.
         if any(cmd in BLE_LINK_NOTICES for cmd, _ in frames):
+            self._link_settle(ble_dev.petkit_id, _LINK_UP)
             await self._read_on_link_up(device, ble_dev, _event_id(params))
 
         # Hang up only once a reading is actually in. A session is also

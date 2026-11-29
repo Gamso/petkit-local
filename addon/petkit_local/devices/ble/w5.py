@@ -61,7 +61,12 @@ def _decode_w5_status(data: bytes) -> dict[str, dict[str, int]]:
     states = {name: data[off] for name, off in _W5_STATUS_STATE_OFFSETS.items()}
     # Byte 1 is 0 on a fountain that is switched off, and `powerStatus` at byte
     # 0 already says so — so the 0 carries nothing and costs the last real mode.
-    if states.get("mode") not in FOUNTAIN_MODES:
+    # A 0 while POWERED is different: a live W5 reported it mid smart cycle, on
+    # the pump's rest half, so it reads as smart (third-party field report,
+    # alex-so-3/petkit-local#60; normal mode never pauses the pump).
+    if states.get("mode") == 0 and states.get("powerStatus") == 1:
+        states["mode"] = 2
+    elif states.get("mode") not in FOUNTAIN_MODES:
         log.debug("W5 reported mode=%s - keeping the last real one", states.get("mode"))
         states.pop("mode", None)
     states["pumpRuntime"] = int.from_bytes(data[6:10], "big")
@@ -150,14 +155,19 @@ def parse_w5_ble_response(content: Any) -> dict[str, dict[str, Any]]:
     return {k: v for k, v in result.items() if v}
 
 
-def w5_mode_payload(mode: int) -> bytes:
-    """cmd 220 on a W5/W4/CTW2 — `[mode, submode]`.
+def w5_mode_payload(power: int, mode: int) -> bytes:
+    """cmd 220 on a W5/W4/CTW2 — `[power, mode]`.
 
-    One byte carries power and mode together: 0 off, 1 normal, 2 smart. There
-    is no separate power field, so switching the fountain off is mode 0 and
-    switching it on is whichever mode it was last in.
+    Byte 0 is power (0 off, 1 on), byte 1 the mode (1 normal, 2 smart). The
+    builder this replaces wrote `[mode, 0]`, reading one byte as both: a live
+    W5 acked `[2, 0]` and `[1, 0]` with `01` and changed nothing, because the
+    fountain acks any well-framed 220. `[1, 1]` gave continuous flow and
+    `[1, 2]` resumed the smart cycle, judged by the pump itself rather than the
+    ack or the LED. Field-verified by a third party, not by us: ly2xing on an
+    EverSweet 3 Pro behind a D4SH (alex-so-3/petkit-local#60, #161 here). The
+    CTW3's `[power, suspend, mode]` (`ctw3.py`) puts power first too.
     """
-    return bytes([mode & 0xFF, 0x00])
+    return bytes([power & 0xFF, mode & 0xFF])
 
 
 def w5_config_payload(state: dict[str, Any]) -> bytes | None:
@@ -206,19 +216,21 @@ def _w5_command_for(ble_dev: BLEDevice, key: str, value: int) -> tuple[int, byte
     """`(cmd, payload)` for one W5/W4/CTW2 entity. See `ble_command_for`."""
     states = dict(ble_dev.state.get("states") or {})
 
-    if key in ("w5_power", "w5_mode"):
-        if key == "w5_mode":
-            mode = value
-        elif value:
-            # One byte is both power and mode, so switching on means naming a
-            # mode — and the one to name is whichever it was last really in.
-            # The decoder never stores a 0 (see `_decode_w5_status`), so this
-            # reads the latched mode; normal is the fallback for a fountain
-            # that has never reported one at all.
-            mode = states.get("mode") or 1
-        else:
-            mode = 0
-        return CMD_SET_MODE, w5_mode_payload(mode)
+    if key == "w5_mode":
+        # Picking a mode means running in it, so power is 1 rather than the
+        # cached `powerStatus`: coupling the two would turn a mode change on a
+        # switched-off fountain into a frame that leaves it off.
+        return CMD_SET_MODE, w5_mode_payload(1, value)
+    if key == "w5_power":
+        # The frame names a mode either way. Switching on resumes the one it
+        # was last really in (the decoder never stores a 0, see
+        # `_decode_w5_status`), normal for a fountain that never reported one;
+        # switching off restates it, which keeps the frame the shape the
+        # firmware reads and the mode the next switch-on comes back to.
+        mode = states.get("mode")
+        if mode not in FOUNTAIN_MODES:
+            mode = 1
+        return CMD_SET_MODE, w5_mode_payload(1 if value else 0, mode)
 
     states[_W5_CONFIG_ENTITY_FIELDS[key]] = value
     payload = w5_config_payload(states)
