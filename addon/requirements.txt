@@ -5,5 +5,5 @@ cryptography>=50.0.2
 pyelftools>=0.33
 SQLAlchemy[asyncio]>=2.1.8,<3
 aiosqlite>=0.22.1
-Jinja2>=3.1
+Jinja2>=3.1.6
 aiohttp-jinja2>=1.6
