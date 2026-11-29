@@ -115,12 +115,33 @@ def test_one_rule_names_every_transport_topic():
 
 
 def test_the_rule_is_per_device_category():
-    """52 is relay plumbing on a litter box; a feeder or a fountain sending it
+    """52 is relay plumbing on a litter box and a feeder; a fountain sending it
     is an unknown code and must stay visible rather than vanish."""
-    assert not codes.is_transport("52", "d4sh")
     assert not codes.is_transport("52", "w7h")
     assert not codes.is_transport("10", "t4")
     assert not codes.is_transport("", "t4") and not codes.is_transport(None)
+
+
+def test_relay_codes_are_transport_on_a_relaying_feeder():
+    """A D4SH relaying a CTW3 sent 51/52/53 dozens of times a day, and the
+    feeder table had none of them: bare "Event 51/52/53" cards (#159)."""
+    for code in RELAY_CODES:
+        ec = codes.lookup(code, "d4sh")
+        assert ec is not None, code
+        assert ec.kind == codes.KIND_SYSTEM and ec.detail
+        # The feeder's own rows, not the litter ones: per category.
+        assert ec is codes.FEEDER_HTTP_CODES[code]
+        assert ec.label == codes.LITTER_HTTP_CODES[code].label
+        assert "d4sh" in ec.families
+        assert codes.is_transport(code, "d4sh")
+        assert code in codes.codes_for("d4sh")
+        # Nothing captured on a feeder and no literal code in its binary:
+        # tied to the names by the wire alone.
+        assert ec.grade == codes.INFERRED
+        assert "D4SH" in ec.note and "CTW3" in ec.note
+    assert codes.lookup("52", "d4sh").label ==         codes.MQTT_EVENT_TOPICS["ble_relay_over"].label
+    # Never seen from another feeder.
+    assert "51" not in codes.codes_for("d4h")
 
 
 # --- HTTP ingest -------------------------------------------------------------
@@ -266,6 +287,61 @@ async def test_the_app_api_timeline_leaves_them_out(tmp_path, event_store, pet_r
     rows = await event_store.query_timeline(device_id=100)
     assert len(page["items"]) == 1
     assert page["items"][0]["id"] == rows[0]["id"]
+
+
+async def _seed_old_d4sh_rows(store: EventStore) -> None:
+    """A D4SH's history from before its table had 51/52/53: every relay report
+    stored as `other`, beside a real meal."""
+    now = time.time()
+    for i, code in enumerate(RELAY_CODES):
+        await store.upsert_event(_row(code, codes.KIND_OTHER, device_type="d4sh",
+                                      ts=now - 30 + i))
+    await store.upsert_event({**_row("4", codes.KIND_FEEDING, device_type="d4sh",
+                                     ts=now - 60, event_id="100_meal"),
+                              "content_json": json.dumps({"real_amount1": 10})})
+
+
+async def test_stored_d4sh_relay_rows_leave_the_timeline_and_its_counts(event_store,
+                                                                       tmp_path):
+    await _seed_old_d4sh_rows(event_store)
+    # The start-up backfill regrades them from the table, then SQL hides them.
+    assert await migrations.backfill_event_rows(event_store, force=True) == 3
+    assert [r["event_type"] for r in await event_store.query_timeline(device_id=100)]         == ["4"]
+    assert len(await event_store.all_events()) == 4
+
+    reg = DeviceRegistry()
+    reg.get_or_create(petkit_id=100, device_type="d4sh", serial_number="SN100")
+    app = create_panel_app(reg, None, EventHub(), {"data_dir": str(tmp_path),
+                                                    "media_root": str(tmp_path / "m")},
+                           event_store=event_store)
+    client = TestClient(TestServer(app))
+    await client.start_server()
+    try:
+        body = await (await client.get("/api/timeline?device=100")).json()
+    finally:
+        await client.close()
+    assert [s["event_type"] for s in body["sessions"]] == ["4"]
+    assert body["counts"]["all"] == 1
+
+
+async def test_http_relay_reports_from_a_d4sh_store_no_row(tmp_path, event_store):
+    reg = DeviceRegistry()
+    reg.get_or_create(petkit_id=100, device_type="d4sh", serial_number="SN100")
+    app = create_app(reg, dict(DEVICE, data_dir=str(tmp_path)))
+    app[device_keys.EVENT_STORE] = event_store
+    app[device_keys.EVENT_HUB] = EventHub()
+    client = TestClient(TestServer(app))
+    await client.start_server()
+    try:
+        for code in RELAY_CODES:
+            r = await client.post("/6/d4sh/dev_event_report", headers=T4,
+                                  data=_form(code, "100_1794949771", CONTENT[code]))
+            assert r.status == 200
+        await client.post("/6/d4sh/dev_event_report", headers=T4,
+                          data=_form("4", "100_meal", {"real_amount1": 10}))
+    finally:
+        await client.close()
+    assert [r["event_type"] for r in await event_store.all_events()] == ["4"]
 
 
 @pytest.mark.parametrize("code", [*RELAY_CODES, "connect_start"])
