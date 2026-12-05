@@ -340,6 +340,12 @@ def _result_field(value: Any) -> tuple[str, str]:
     return _enum(RESULT, value, "result {n}")
 
 
+def _is_feeding(event_type: str | None, device_type: str | None) -> bool:
+    """Whether this event is a feed, whose `result` speaks `FEED_RESULT`."""
+    code = codes.lookup(str(event_type or ""), device_type)
+    return code is not None and code.kind == codes.KIND_FEEDING
+
+
 def _event_result(value: Any, event_type: str | None,
                   device_type: str | None) -> tuple[str, str]:
     """Calibration result 1 on a T4 is success, not a cleaning termination."""
@@ -365,7 +371,8 @@ class _FieldSpec:
 
 # Local aliases so the field table below reads uniformly against NS5/NS6.
 _FEED_SRC = codes.FEED_SRC
-_FEED_RESULT = codes.FEED_RESULT
+#: `err_code` 0 on every normal completion; nothing else is named.
+_FEED_ERR_CODE: dict[int, str] = {0: "none"}
 
 
 _FIELDS: dict[str, _FieldSpec] = {
@@ -460,7 +467,10 @@ _FIELDS: dict[str, _FieldSpec] = {
     # -- feeder (NS6)
     "src": _FieldSpec("Source", lambda v: _enum(_FEED_SRC, v, "source {n}")),
     "err_code": _FieldSpec(
-        "Feed result", lambda v: _enum(_FEED_RESULT, v, "error {n}")),
+        "Feed fault", lambda v: _enum(_FEED_ERR_CODE, v, "error {n}"),
+        "Its own field, not `result`: `FEED_RESULT` names `result`, and only "
+        "a few (result, err_code) pairs are known to change its meaning "
+        "(`codes.FEED_RESULT_BY_ERR_CODE`). No table names err_code itself."),
     # -- surfaced but deliberately unexplained
     "ph_reason": _FieldSpec(
         "Urine pH", _raw,
@@ -546,7 +556,9 @@ def decode_content(event_type: str | None,
             continue
         renderer = _DEVICE_AWARE.get(key)
         try:
-            if key == "result":
+            if key == "result" and _is_feeding(event_type, device_type):
+                text, grade = codes.feed_outcome(content) or _raw(value)
+            elif key == "result":
                 text, grade = _event_result(value, event_type, device_type)
             elif renderer is not None:
                 text, grade = renderer(value, device_type)
@@ -656,9 +668,7 @@ def event_label(event_type: str | None,
             label = f"{trigger} {noun}" if trigger else noun
         else:
             if code.kind == codes.KIND_FEEDING:
-                err_code = to_int((content or {}).get("err_code"), None)
-                outcome, _ = _enum(_FEED_RESULT, codes.feed_result(result, err_code),
-                                   "result {n}")
+                outcome, _ = codes.feed_outcome(content or {}) or (f"result {result}", UNKNOWN)
             elif code.done_word == codes.DEEP_CLEAN_DONE_WORD:
                 outcome, _ = _enum(codes.FOUNTAIN_W7H_DISINFECT_RESULTS,
                                    result, "result {n}")

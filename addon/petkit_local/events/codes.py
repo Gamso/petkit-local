@@ -70,6 +70,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from petkit_local.utils.coerce import to_float, to_int
 from petkit_local.utils.const import (
     DEVICE_TYPES_ALL, DEVICE_TYPES_FEEDER, DEVICE_TYPES_LITTER,
     DEVICE_TYPES_PURIFIER, DEVICE_TYPES_WATER_FOUNTAIN,
@@ -1708,8 +1709,6 @@ FEED_SRC: dict[int, str] = {
     4: "manual (button)",
 }
 
-#: Keyed by `err_code`; the parallel `result` values are 0, 8 and "other".
-#:
 #: 8 is INFERRED and rests on a single observation, so it is worded for what was
 #: seen rather than for what it might mean. A D4SH answered a `feed_realtime`
 #: carrying `amount` — a field that model does not read — with a completed feed
@@ -1728,8 +1727,12 @@ FEED_SRC: dict[int, str] = {
 #:   8  inferred — co-occurs with err_code=8, single observation (issue #2)
 #:   9  inferred — firmware sets real_amount=-1 and skips the motor (disasm
 #:      0x426e40), every capture has food1=0/food2=0
-#:  10  inferred — every capture carries surplus_standard=1, firmware reads a
-#:      config field before the branch (disasm 0x427be0), likely surplus control
+#:  10  conflicted — every capture carries surplus_standard=1, firmware reads a
+#:      config field before the branch (disasm 0x427be0), likely surplus control.
+#:      But a D4SH (fw 916, Moderate surplus control) closed a 2+2-portion meal
+#:      with `result: 10, real_amount1: 2, real_amount2: 1`: food came out, so it
+#:      was not skipped (hopper 2 ran dry in the same report). "Skipped" holds
+#:      only when nothing was dispensed -- see `feed_outcome`.
 #:  11  unverified — observed on a live D4SH, not yet traced in disassembly
 FEED_RESULT: dict[int, str] = {
     0: "completed",
@@ -1758,6 +1761,38 @@ FEED_RESULT_BY_ERR_CODE: dict[tuple[int, int], int] = {
 def feed_result(result: int, err_code: int | None) -> int:
     """The `FEED_RESULT` key for a feed outcome, `err_code` considered."""
     return FEED_RESULT_BY_ERR_CODE.get((result, err_code), result)
+
+
+#: `FEED_RESULT` keys that say nothing came out. A feed reporting one of them
+#: beside a positive `real_amount*` contradicts its own label.
+FEED_RESULT_NOTHING_OUT = frozenset({9, 10})
+
+
+def feed_dispensed(content: dict) -> float | None:
+    """Portions (or device units) a finished feed put out, None if it says nothing."""
+    amounts = [to_float(content.get(key), None)
+               for keys in FEED_AMOUNT_KEYS.values() for key in keys if key in content]
+    amounts = [a for a in amounts if a is not None]
+    return sum(max(a, 0) for a in amounts) if amounts else None
+
+
+def feed_outcome(content: dict) -> tuple[str, str] | None:
+    """A finished feed's outcome as (text, grade), None without a `result`.
+
+    `result` read through `FEED_RESULT` with `err_code` considered. A "nothing
+    came out" outcome beside dispensed food is shown as its raw number, graded
+    CONFLICTED, rather than as a skip the amounts disprove.
+    """
+    result = to_int(content.get("result"), None)
+    if result is None:
+        return None
+    key = feed_result(result, to_int(content.get("err_code"), None))
+    name = FEED_RESULT.get(key)
+    if name is None:
+        return f"result {result}", UNVERIFIED
+    if key in FEED_RESULT_NOTHING_OUT and (feed_dispensed(content) or 0) > 0:
+        return f"result {result}", CONFLICTED
+    return name, CONFIRMED
 
 
 # --- NS7: err{} fault bits -------------------------------------------------
