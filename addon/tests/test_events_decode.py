@@ -281,3 +281,48 @@ def test_a_result_outside_the_cleaning_table_is_not_dressed_up():
         text, grade = decode._result_field(value)
         assert str(value) in text
         assert grade == decode.UNKNOWN
+
+
+# --- a feed's own outcome (Gamso/petkit-local#166) --------------------------
+
+D4SH_TRIMMED_MEAL = {"id": "s_20261205_61200", "day": 20261205, "manual": 0,
+                     "real_amount1": 2, "real_amount2": 1, "result": 10,
+                     "err_code": 0, "surplus_standard": 2}
+
+
+def _field(fields, key):
+    return next(f for f in fields if f.key == key)
+
+
+def test_a_feed_result_is_not_read_through_the_litter_table():
+    content = {"id": "r_20261205_61436_61436-1", "real_amount1": 0,
+               "real_amount2": 1, "result": 1, "err_code": 0}
+    fields = decode.decode_content("feed_over", content, "d4sh")
+    assert _field(fields, "result").text == "result 1"
+    assert _field(fields, "result").grade == codes.UNVERIFIED
+    assert decode.event_label("feed_over", content, "d4sh") == "Feeding result 1"
+
+
+def test_err_code_is_not_rendered_with_the_result_table():
+    fields = decode.decode_content(
+        "feed_over", {"result": 0, "err_code": 8, "real_amount1": 0}, "d4sh")
+    assert _field(fields, "err_code").text == "error 8"
+    assert _field(fields, "result").text == "completed"
+
+
+def test_a_meal_that_dispensed_is_not_called_skipped():
+    fields = decode.decode_content("feed_over", D4SH_TRIMMED_MEAL, "d4sh")
+    assert _field(fields, "result").text == "result 10"
+    assert _field(fields, "result").grade == codes.CONFLICTED
+    assert decode.event_label("feed_over", D4SH_TRIMMED_MEAL, "d4sh") == "Feeding result 10"
+
+
+def test_a_meal_that_put_out_nothing_is_still_a_skip():
+    skipped = {**D4SH_TRIMMED_MEAL, "real_amount1": 0, "real_amount2": 0}
+    assert decode.event_label("feed_over", skipped, "d4sh") == \
+        "Feeding skipped (bowl not empty)"
+
+
+def test_a_cleaning_result_still_uses_the_cleaning_table():
+    fields = decode.decode_content("clean_over", {"result": 1}, "t5")
+    assert _field(fields, "result").text == "terminated"
