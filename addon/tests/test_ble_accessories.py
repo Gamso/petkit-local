@@ -588,6 +588,15 @@ def _ctw3(data=CTW3_CMD230, cmd=230):
         {"device": {"type": 14, "mac": "a4c138aabbcc"}, "payload": [{"cmd": cmd, "data": data}]})
 
 
+def _ctw3_schedules():
+    """The 215 and 216 replies the owner's CTW3 gave through a T4 (#140)."""
+    from petkit_local.devices.ble import parse_ctw3_ble_response
+    return parse_ctw3_ble_response({"device": {"mac": "a4c138aabbcc"}, "payload": [
+        {"cmd": 215, "data": base64.b64encode(LIGHT_SCHEDULE).decode()},
+        {"cmd": 216, "data": base64.b64encode(DND_SCHEDULE).decode()},
+    ]})
+
+
 #: The schedule replies the owner's CTW3 gave through a T4 (#140, PR #142).
 LIGHT_SCHEDULE = bytes.fromhex("000100000000000005a0ff")
 DND_SCHEDULE = bytes.fromhex("00010000000005280168ff")
@@ -770,6 +779,8 @@ def test_the_ctw3_entities_read_what_the_decoder_writes():
     from petkit_local.ha.entities.ble import get_ble_entities
 
     fragment = _ctw3()
+    for section, values in _ctw3_schedules().items():
+        fragment.setdefault(section, {}).update(values)
     for entity in get_ble_entities("ctw3"):
         if entity.component == "button":
             assert not entity.value_path, entity.key

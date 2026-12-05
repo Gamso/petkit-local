@@ -17,6 +17,7 @@ from petkit_local.devices.ble import (
 from petkit_local.devices.ble.ctw3 import ctw3_schedule_text
 from petkit_local.devices.registry import DeviceRegistry
 from petkit_local.events import codes
+from petkit_local.ha.entities.ble import get_ble_entities
 from petkit_local.mqtt.bridge import MQTTBridge
 from tests.test_ble_accessories import (
     CTW3_CMD230, DND_SCHEDULE, LIGHT_SCHEDULE, RELAY, _FakeClient,
@@ -119,3 +120,15 @@ async def test_a_status_push_does_not_hang_up_on_the_schedules():
                                _response((215, LIGHT_SCHEDULE), (216, DND_SCHEDULE)))
     # No event store, so no history to ask for: every read is in, it hangs up.
     assert _connects(bridge) == [0]
+
+
+# --- what Home Assistant and the app are shown ----------------------------------
+
+def test_the_schedule_entities_read_what_the_decoder_writes():
+    entities = {e.key: e for e in get_ble_entities("ctw3")}
+    assert entities["ctw3_light_schedule"].component == "binary_sensor"
+    assert entities["ctw3_light_schedule"].value_path == "states.lightScheduleSwitch"
+    assert entities["ctw3_light_hours"].value_path == "states.lightSchedule"
+    assert entities["ctw3_dnd_hours"].value_path == "states.disturbSchedule"
+    # The W5 family has no such reads, so no such entities.
+    assert not {"ctw3_light_hours", "ctw3_dnd_hours"} & {e.key for e in get_ble_entities("w5")}

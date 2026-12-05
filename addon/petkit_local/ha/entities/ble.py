@@ -137,6 +137,16 @@ CTW3_ENTITIES = [
               options=["low", "medium", "high"], option_values=[1, 2, 3]),
     EntityDef(component="switch", key="ctw3_dnd", name="Do Not Disturb",
               value_path="states.noDisturbingSwitch", icon="mdi:sleep"),
+    # The two schedules, read on each link-up (cmd 215 and 216) and never
+    # written. The light's has a switch of its own, separate from the ring's
+    # (`lightSwitch`); the do-not-disturb one's switch is not shown, since
+    # `ctw3_dnd` already says whether quiet hours are on.
+    EntityDef(component="binary_sensor", key="ctw3_light_schedule", name="Light Schedule",
+              value_path="states.lightScheduleSwitch", icon="mdi:lightbulb-auto"),
+    EntityDef(component="sensor", key="ctw3_light_hours", name="Light Hours",
+              value_path="states.lightSchedule", icon="mdi:clock-outline"),
+    EntityDef(component="sensor", key="ctw3_dnd_hours", name="Do Not Disturb Hours",
+              value_path="states.disturbSchedule", icon="mdi:clock-outline"),
     EntityDef(component="switch", key="ctw3_child_lock", name="Child Lock",
               value_path="states.childLock", icon="mdi:lock",
               entity_category="config"),

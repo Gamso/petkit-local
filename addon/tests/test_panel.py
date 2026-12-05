@@ -1,5 +1,6 @@
 """Tests for the web panel (EventHub + Ingress JSON API)."""
 import asyncio
+import base64
 import json
 import logging
 import os
@@ -1629,7 +1630,7 @@ def _paired_ctw3_app():
     """
     from petkit_local.devices.ble import BLERegistry, parse_ctw3_ble_response
 
-    from .test_ble_accessories import CTW3_CMD230
+    from .test_ble_accessories import CTW3_CMD230, DND_SCHEDULE, LIGHT_SCHEDULE
 
     app, reg, hub = _panel()
     parent = reg.get_or_create(petkit_id=10, device_type="d4sh", serial_number="SN10")
@@ -1640,7 +1641,10 @@ def _paired_ctw3_app():
                        secret="s", interval=240, link_with=10)
     dev.state = parse_ctw3_ble_response(
         {"device": {"mac": "aabbccddeeff"},
-         "payload": [{"cmd": 230, "data": CTW3_CMD230}]})
+         "payload": [{"cmd": 230, "data": CTW3_CMD230},
+                     # The schedules, which its link-up reads ask for (#148).
+                     {"cmd": 215, "data": base64.b64encode(LIGHT_SCHEDULE).decode()},
+                     {"cmd": 216, "data": base64.b64encode(DND_SCHEDULE).decode()}]})
     dev.last_seen = 1785625866
     app[panel_keys.BLE_REGISTRY] = ble
     return app, reg, ble
