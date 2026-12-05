@@ -15,7 +15,8 @@ from typing import TYPE_CHECKING, Any
 
 from petkit_local.devices.base import Refused
 from petkit_local.devices.ble.framing import (
-    CMD_DEVICE_STATUS, CMD_GET_CONFIG, CMD_GET_STATE, CMD_SET_CONFIG, CMD_SET_MODE,
+    CMD_DEVICE_STATUS, CMD_GET_CONFIG, CMD_GET_DND_SCHEDULE, CMD_GET_LIGHT_SCHEDULE,
+    CMD_GET_STATE, CMD_SET_CONFIG, CMD_SET_MODE,
     CMD_STREAM_CHECK, CMD_STREAM_END, CMD_STREAM_SETTING, CMD_SYNC_HISTORY,
     _iter_ble_frames,
 )
@@ -126,6 +127,65 @@ def decode_ctw3_config(tail: bytes) -> dict[str, int]:
     }
 
 
+#: Minutes in a day: the end of a window that runs to midnight, and the most a
+#: schedule time can be.
+_MINUTES_PER_DAY = 1440
+
+#: The state fields a 215 and a 216 reply fill: the schedule's switch, then its
+#: windows as text. PetKit's app keeps them as `lightConfig`/`lightMultiTime`
+#: and `disturbConfig`/`disturbMultiTime` (`CTW3Settings`), with the switch
+#: turned into 1 or 2; the raw byte is kept here so a yes/no entity can read it.
+CTW3_SCHEDULE_FIELDS = {
+    CMD_GET_LIGHT_SCHEDULE: ("lightScheduleSwitch", "lightSchedule"),
+    CMD_GET_DND_SCHEDULE: ("disturbScheduleSwitch", "disturbSchedule"),
+}
+
+
+def decode_ctw3_schedule(data: bytes) -> tuple[int, list[tuple[int, int]]] | None:
+    """A 215 or 216 reply: the schedule's switch and its windows, in minutes.
+
+    The layout is PetKit's app's (`CTW3DataConvertor.parseBleMsgData`, 13.8.1):
+    byte 0 the switch, byte 1 the number of windows, then window i's start and
+    end as big-endian shorts at bytes 6+5i and 8+5i. Bytes 2-5 and the stride
+    of 5 are not explained by anything, so they are read exactly as the app
+    reads them and nothing more is made of them.
+
+    Refused whole, rather than read in part, when the block is shorter than its
+    own count says or a time is outside the day: a window cut in half is a
+    schedule nobody set.
+    """
+    if len(data) < 2:
+        return None
+    count = data[1]
+    if count and len(data) < 10 + 5 * (count - 1):
+        log.warning("CTW3 schedule frame is %d bytes for %d windows - dropped",
+                    len(data), count)
+        return None
+    windows = []
+    for i in range(count):
+        start = int.from_bytes(data[6 + 5 * i:8 + 5 * i], "big")
+        end = int.from_bytes(data[8 + 5 * i:10 + 5 * i], "big")
+        if start > _MINUTES_PER_DAY or end > _MINUTES_PER_DAY:
+            log.warning("CTW3 schedule window %d-%d is outside the day - dropped",
+                        start, end)
+            return None
+        windows.append((start, end))
+    return data[0], windows
+
+
+def _hhmm(minute: int) -> str:
+    return f"{minute // 60:02d}:{minute % 60:02d}"
+
+
+def ctw3_schedule_text(windows: list[tuple[int, int]]) -> str:
+    """Windows as `22:00-06:00`, comma-separated; empty for none.
+
+    A window whose end is before its start runs past midnight, as the
+    do-not-disturb one captured does, and is shown as the fountain holds it.
+    """
+    return ", ".join(f"{_hhmm(start)}-{_hhmm(end)}" for start, end in windows)
+
+
 def _decode_ctw3_status(data: bytes) -> dict[str, dict[str, int]]:
     """Decode a CTW3 cmd-210/230 DATA block.
 
@@ -202,6 +262,14 @@ def parse_ctw3_ble_response(content: Any) -> dict[str, dict[str, Any]]:
             # write and the tail of a long 230, so it decodes with no new
             # offsets: `03 03 00 78 04 b0 01 03 00 00 01 00` off a live one.
             result["states"].update(decode_ctw3_config(data))
+        elif cmd in (CMD_GET_LIGHT_SCHEDULE, CMD_GET_DND_SCHEDULE):
+            # A tuple, not the dict: `cmd` comes off the wire, and a garbled
+            # one (a list) is not hashable.
+            schedule = decode_ctw3_schedule(data)
+            if schedule is not None:
+                switch_key, text_key = CTW3_SCHEDULE_FIELDS[cmd]
+                result["states"][switch_key] = schedule[0]
+                result["states"][text_key] = ctw3_schedule_text(schedule[1])
     return {k: v for k, v in result.items() if v}
 
 

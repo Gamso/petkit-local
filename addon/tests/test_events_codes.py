@@ -411,8 +411,10 @@ def test_what_we_send_an_accessory_is_derived_from_the_table():
     from petkit_local.devices.ble import BLE_READABLE, BLE_SENDABLE
 
     assert BLE_SENDABLE == {220, 221, 222}
-    assert BLE_READABLE == {210, 211, 212}
+    assert BLE_READABLE == {210, 211, 212, 215, 216}
     assert set(codes.BLE_LINK_UP_READS) <= BLE_READABLE
+    for extra in codes.BLE_LINK_UP_EXTRA_READS.values():
+        assert set(extra) <= BLE_READABLE
     assert codes.BLE_HISTORY_SYNC_CMD in BLE_READABLE
     # The link-up read is a working assumption until a reply to it is seen.
     assert codes.BLE_LINK_UP_READS_GRADE == codes.INFERRED

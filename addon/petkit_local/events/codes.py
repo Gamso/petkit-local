@@ -2051,6 +2051,32 @@ BLE_OPCODES: dict[int, BleOpcode] = {
              "one frame and nothing after it (CTW3BleApiUtils.bleControlDevice "
              "@0x0027-0x009a posts getBleMsgList().get(0) to ble/controlDevice), "
              "so that is all we send too. Never yet seen answered."),
+    215: BleOpcode(
+        name="get_light_schedule", label="Get light schedule",
+        direction=BLE_BOTH_WAYS, grade=INFERRED, send=BLE_SEND_READ,
+        source="PetKit app 13.8.1: CTW3DataConvertor.getCTW3NewSetting @0x0007 "
+               "(PetkitBleMsg(215, new byte[0])); reply parsed by "
+               "CTW3DataConvertor.parseBleMsgData @0x00a6-0x0111; answered "
+               "through a T4's relay (#140, PR #142, 2026-11-21)",
+        note="CTW3 only. An empty request. The reply: byte 0 the schedule "
+             "switch (the app stores 1 for 1 and 2 for anything else, "
+             "`CTW3Settings.setLightConfig`), byte 1 the number of windows, "
+             "then window i's start and end as big-endian minutes of the day "
+             "at bytes 6+5i and 8+5i. The shape is confirmed by the one reply "
+             "captured, `00 01 00 00 00 00 00 00 05 a0 ff` (off, 00:00-24:00); "
+             "what bytes 2-5 hold and why the stride is 5 is not known. Read "
+             "only: nothing here writes it."),
+    216: BleOpcode(
+        name="get_dnd_schedule", label="Get do-not-disturb schedule",
+        direction=BLE_BOTH_WAYS, grade=INFERRED, send=BLE_SEND_READ,
+        source="PetKit app 13.8.1: CTW3DataConvertor.getCTW3NewSetting @0x000e "
+               "(PetkitBleMsg(216, new byte[0])); reply parsed by "
+               "CTW3DataConvertor.parseBleMsgData @0x0039-0x00a4; answered "
+               "through a T4's relay (#140, PR #142, 2026-11-21)",
+        note="CTW3 only. The 215 layout, stored as `setDisturbConfig` / "
+             "`setDisturbMultiTime`. The one reply captured, "
+             "`00 01 00 00 00 00 05 28 01 68 ff`, is off with 22:00-06:00: a "
+             "window may run past midnight. Read only."),
     220: BleOpcode(
         name="set_mode", label="Set power / mode", direction=BLE_TO_ACCESSORY,
         grade=INFERRED, send=BLE_SEND_WRITE,
@@ -2172,6 +2198,17 @@ BLE_OPCODES: dict[int, BleOpcode] = {
 #: over a relay before.
 BLE_LINK_UP_READS: tuple[int, ...] = (210, 211)
 BLE_LINK_UP_READS_GRADE = INFERRED
+
+#: What a CTW3 is asked on top of `BLE_LINK_UP_READS`: its light and
+#: do-not-disturb schedules, in the order PetKit's app asks them after 210 and
+#: 211 (`CTW3DataConvertor.getCTW3NewSetting`). Both came back through a T4's
+#: relay in the #140 experiment, which is what puts them here.
+BLE_LINK_UP_EXTRA_READS: dict[str, tuple[int, ...]] = {"ctw3": (215, 216)}
+
+
+def ble_link_up_reads(ble_type: str) -> tuple[int, ...]:
+    """Every read sent to an accessory of this type when its link comes up."""
+    return BLE_LINK_UP_READS + BLE_LINK_UP_EXTRA_READS.get(ble_type, ())
 
 #: The accessory's own side of a link-up: a frame seen only right after the
 #: link comes up. Read as a link-up in its own right, because it can arrive

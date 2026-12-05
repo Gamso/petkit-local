@@ -11,6 +11,7 @@ Everything downstream of that already existed and was completely untested,
 which is how it stayed unreachable for so long.
 """
 import asyncio
+import base64
 import json
 import logging
 import tempfile
@@ -585,6 +586,19 @@ def _ctw3(data=CTW3_CMD230, cmd=230):
     # in their relay list and the parent echoed it back. Matching is by MAC.
     return parse_ctw3_ble_response(
         {"device": {"type": 14, "mac": "a4c138aabbcc"}, "payload": [{"cmd": cmd, "data": data}]})
+
+
+#: The schedule replies the owner's CTW3 gave through a T4 (#140, PR #142).
+LIGHT_SCHEDULE = bytes.fromhex("000100000000000005a0ff")
+DND_SCHEDULE = bytes.fromhex("00010000000005280168ff")
+
+
+def _schedules_frame(mac):
+    """A `ble_response` content answering both schedule reads."""
+    return json.dumps({"device": {"mac": mac}, "payload": [
+        {"cmd": 215, "data": base64.b64encode(LIGHT_SCHEDULE).decode()},
+        {"cmd": 216, "data": base64.b64encode(DND_SCHEDULE).decode()},
+    ]})
 
 
 def test_a_real_ctw3_status_frame_decodes_field_for_field():
@@ -1407,11 +1421,16 @@ async def test_a_frame_that_is_not_a_reading_does_not_end_the_session():
     topics = [t.rsplit("/", 1)[-1] for t, _ in bridge._client.sent]
     assert "connect" not in topics, "hung up before the accessory had spoken"
 
-    # A real decode still closes it — the radio is not left on for ever.
+    # Readings still close it -- the radio is not left on for ever -- once
+    # every read the link-up sent is answered: a 230 answers the status and
+    # the settings, and the schedules come back on their own.
     await bridge._ble_relay._handle_ble_response(reg.get(10), {
         "content": json.dumps({"device": {"mac": "AABBCCDDEEFF"},
                                "payload": [{"cmd": 230, "data": CTW3_CMD230}]}),
     })
+    assert "connect" not in [t.rsplit("/", 1)[-1] for t, _ in bridge._client.sent]
+    await bridge._ble_relay._handle_ble_response(reg.get(10), {
+        "content": _schedules_frame("AABBCCDDEEFF")})
     assert json.loads(bridge._client.sent[-1][1])["params"]["connect_action"] == 0
 
 
@@ -1440,6 +1459,11 @@ T4_CAPTURE = json.loads(
     (Path(__file__).parent / "fixtures" / "t4_ble_relay_and_data_get.json")
     .read_text(encoding="utf-8"))
 RELAY = T4_CAPTURE["relay"]
+
+
+#: What a CTW3 is asked on every link-up: status, settings, then its light and
+#: do-not-disturb schedules.
+CTW3_READS = [210, 211, 215, 216]
 
 
 def _t4_with_ctw3():
@@ -1476,10 +1500,13 @@ async def test_a_link_up_is_followed_by_a_state_read_and_a_settings_read():
     await bridge._handle_event(reg.get(10), "ble_relay_over", RELAY["over_link_up"])
 
     sent = _sent_ble(bridge)
-    assert [cmd for cmd, _ in sent] == [210, 211]
+    assert [cmd for cmd, _ in sent] == CTW3_READS
     # Exactly the bytes, header to trailer: an empty request, seq per accessory.
     assert sent[0][1] == bytes.fromhex("fafcfdd201000000fb")
     assert sent[1][1] == bytes.fromhex("fafcfdd301010000fb")
+    # Then the two schedules, as PetKit's app asks them after 210 and 211.
+    assert sent[2][1] == bytes.fromhex("fafcfdd701020000fb")
+    assert sent[3][1] == bytes.fromhex("fafcfdd801030000fb")
     # Into the session the parent has just reported up -- a `connect` here would
     # ask it to bring the link up all over again.
     assert "connect" not in _services(bridge)
@@ -1503,14 +1530,14 @@ async def test_the_252_behind_the_link_up_is_the_same_link_up():
     await bridge._handle_event(reg.get(10), "ble_relay_over", RELAY["over_link_up"])
     await bridge._handle_event(reg.get(10), "ble_response", RELAY["response_252"])
     await bridge._handle_event(reg.get(10), "ble_relay_over", RELAY["over_link_up"])
-    assert [cmd for cmd, _ in _sent_ble(bridge)] == [210, 211]
+    assert [cmd for cmd, _ in _sent_ble(bridge)] == CTW3_READS
 
 
 async def test_a_252_on_its_own_still_gets_the_reads():
     """Either half of the link-up may arrive alone."""
     bridge, reg, _ = _t4_with_ctw3()
     await bridge._handle_event(reg.get(10), "ble_response", RELAY["response_252"])
-    assert [cmd for cmd, _ in _sent_ble(bridge)] == [210, 211]
+    assert [cmd for cmd, _ in _sent_ble(bridge)] == CTW3_READS
 
 
 async def test_the_next_link_up_is_read_again(monkeypatch):
@@ -1525,7 +1552,7 @@ async def test_the_next_link_up_is_read_again(monkeypatch):
     later = json.loads(json.dumps(RELAY["over_link_up"]))
     later["params"]["event_id"] = "100000001_1794950014"
     await bridge._handle_event(reg.get(10), "ble_relay_over", later)
-    assert [cmd for cmd, _ in _sent_ble(bridge)] == [210, 211, 210, 211]
+    assert [cmd for cmd, _ in _sent_ble(bridge)] == CTW3_READS * 2
 
 
 async def test_a_link_up_without_an_event_id_is_still_read_once(monkeypatch):
@@ -1537,7 +1564,7 @@ async def test_a_link_up_without_an_event_id_is_still_read_once(monkeypatch):
     del bare["params"]["event_id"]
     await bridge._handle_event(reg.get(10), "ble_relay_over", bare)
     await bridge._handle_event(reg.get(10), "ble_relay_over", bare)
-    assert [cmd for cmd, _ in _sent_ble(bridge)] == [210, 211]
+    assert [cmd for cmd, _ in _sent_ble(bridge)] == CTW3_READS
 
 
 @pytest.mark.parametrize("frame", ["start", "over_failed", "over_closed"])
@@ -1572,9 +1599,10 @@ async def test_a_garbled_relay_report_is_ignored_not_raised(content):
     assert bridge._client.sent == []
 
 
-async def test_the_session_stays_open_until_both_reads_are_answered():
-    """The status and the settings come back as two replies. Hanging up on the
-    first -- as every decoded frame used to -- loses the second."""
+async def test_the_session_stays_open_until_every_read_is_answered():
+    """The status, the settings and the schedules come back as separate
+    replies. Hanging up on the first -- as every decoded frame used to -- loses
+    the others."""
     import base64
 
     bridge, reg, ble = _t4_with_ctw3()
@@ -1596,15 +1624,22 @@ async def test_the_session_stays_open_until_both_reads_are_answered():
                                "payload": [{"cmd": 211,
                                             "data": base64.b64encode(settings).decode()}]})}})
     assert ble.get(700).state["states"]["brightness"] == 3
+    assert "connect" not in _services(bridge), "hung up on the schedule replies"
+
+    await bridge._handle_event(reg.get(10), "ble_response", {"params": {
+        "event_id": "100000001_1794949774", "content": _schedules_frame("a4c138aabbcc")}})
+    assert ble.get(700).state["states"]["disturbSchedule"] == "22:00-06:00"
     assert json.loads(bridge._client.sent[-1][1])["params"]["connect_action"] == 0
 
 
-async def test_a_pushed_230_answers_both_reads_at_once():
+async def test_a_pushed_230_answers_the_status_and_settings_reads_at_once():
     bridge, reg, ble = _t4_with_ctw3()
     await bridge._handle_event(reg.get(10), "ble_relay_over", RELAY["over_link_up"])
     await bridge._handle_event(reg.get(10), "ble_response", {"params": {
         "content": json.dumps({"device": {"mac": "a4c138aabbcc"},
                                "payload": [{"cmd": 230, "data": CTW3_CMD230}]})}})
+    await bridge._handle_event(reg.get(10), "ble_response", {"params": {
+        "content": _schedules_frame("a4c138aabbcc")}})
     assert json.loads(bridge._client.sent[-1][1])["params"]["connect_action"] == 0
 
 
