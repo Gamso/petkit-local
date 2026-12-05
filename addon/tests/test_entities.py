@@ -80,7 +80,10 @@ EXPECTED_ENTITY_COUNTS = {
     # t3 and t4 -2, t6 -1: the N60 countdown and Reset N60 on the two boxes
     # with no built-in N60, the N50 countdown on the one with no N50. Retired
     # from HA.
-    "t3": 45, "t4": 46, "t5": 83, "t6": 98, "t7": 83,
+    # t5, t6, t7 and w7h +1: the Facial Recognition switch, appended to every
+    # device that does recognition (`Device.supports_ai`, issue #169). A D4H or
+    # D4SH gets it only once it is known to be a generation with an NPU.
+    "t3": 45, "t4": 46, "t5": 84, "t6": 99, "t7": 84,
     # d4s +4 on 2026-10-08: a live D4S feeds with `amount1`/`amount2`, so it
     # gets the dual-hopper feed buttons and portion numbers (upstream PR #43).
     # d4 -6 on 2026-10-24: six entities no D4 report fills; retired from HA.
@@ -98,7 +101,7 @@ EXPECTED_ENTITY_COUNTS = {
     "d4h": 54, "d4sh": 68,
     # w7h +5: the deep clean and pump-reset buttons, and the deep-clean
     # stage, last-run and result sensors.
-    "w4": 24, "w5": 24, "ctw2": 24, "ctw3": 24, "w7h": 86,
+    "w4": 24, "w5": 24, "ctw2": 24, "ctw3": 24, "w7h": 87,
     "k2": 12, "k3": 12,
 }
 

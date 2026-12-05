@@ -322,6 +322,56 @@ paths:
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
+  /devices/{id}/timezone:
+    get:
+      tags: [devices]
+      operationId: getDeviceTimezone
+      summary: The UTC offset a device keeps its clock in, and where it comes from.
+      description: |
+        A device runs its meals and cleaning times on its own clock: a wrong offset
+        moves every one of them by as many hours.
+      parameters:
+        - { $ref: "#/components/parameters/DeviceId" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeviceTimezone" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [devices]
+      operationId: setDeviceTimezone
+      summary: Fix the offset, or go back to the one read from the device's zone.
+      description: |
+        `override` is a number of hours from -12 to 14 (quarter hours allowed), or
+        null for automatic. The effective offset is pushed to the device at once:
+        over MQTT when it holds a session, else queued for its heartbeat. The
+        device reports it back rounded to a tenth (5.75 reads 5.8).
+      parameters:
+        - { $ref: "#/components/parameters/DeviceId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [override]
+              properties:
+                override: { type: [number, "null"], minimum: -12, maximum: 14 }
+      responses:
+        "200":
+          description: Stored, and sent or queued.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TimezoneWriteResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
   /devices/{id}/schedule:
     get:
       tags: [feeding]
@@ -1505,9 +1555,10 @@ components:
       description: |
         Understood and refused; nothing was changed. `error` says why:
         `confirmation_required`, `refused` (a value of the wrong type or out of
-        bounds), `not_settable`, `invalid_schedule`, `invalid_feed`, `on_battery`
-        (a CTW3's mode, while the fountain runs on battery: plug it in, or set its
-        battery working and sleep times instead). `message` is a sentence to show.
+        bounds), `not_settable`, `invalid_schedule`, `invalid_feed`,
+        `invalid_timezone`, `on_battery` (a CTW3's mode, while the fountain runs on
+        battery: plug it in, or set its battery working and sleep times instead).
+        `message` is a sentence to show.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -2182,6 +2233,29 @@ components:
           type: array
           maxItems: 7
           items: { $ref: "#/components/schemas/FeedingGroup" }
+
+    DeviceTimezone:
+      type: object
+      required: [effective, override, reported, locale, source]
+      properties:
+        effective: { type: number, description: The offset in use, in hours. }
+        override: { type: [number, "null"], description: "The fixed offset chosen, or null: automatic." }
+        reported: { type: [number, "null"], description: The offset the device sent at signup. }
+        locale: { type: string, description: "The zone the device reported, e.g. Europe/Paris; empty if none." }
+        source:
+          type: string
+          enum: [override, locale, device, server]
+          description: |
+            Where `effective` comes from: the override, the device's zone (DST
+            followed), the number it reported, or the server's own zone.
+
+    TimezoneWriteResult:
+      type: object
+      required: [ok, delivered, timezone]
+      properties:
+        ok: { type: boolean, const: true }
+        delivered: { $ref: "#/components/schemas/Delivered" }
+        timezone: { $ref: "#/components/schemas/DeviceTimezone" }
 
     FeedingPlanResult:
       type: object

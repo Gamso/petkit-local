@@ -364,7 +364,8 @@ def test_every_settable_control_has_settings_path():
     # Coherence: every switch/number/select must write to settings.<field>,
     # EXCEPT capability toggles — those write to config["capabilities"] and
     # are never pushed to the device (the STS response is the control point,
-    # see ha/commands.py::CAPABILITY_VALUE_PREFIX), so they're exempt.
+    # see ha/commands.py::CAPABILITY_VALUE_PREFIX), so they're exempt. So is
+    # facial recognition (`ai.`), told through `dev_discern_pic`.
     for dtype in ("t5", "t4", "d4h", "d4sh", "d4", "w7h", "w5", "k3"):
         d = Device(device_type=dtype, petkit_id=99, serial_number="X")
         for e in get_entities_for_device(d):
@@ -372,7 +373,7 @@ def test_every_settable_control_has_settings_path():
                 # `local.` is the same kind of exemption for the same kind of
                 # reason: the per-hopper portion counts are our intent, not a
                 # device setting, and nothing pushes them anywhere.
-                if e.value_path.startswith(("capabilities.", "local.")):
+                if e.value_path.startswith(("capabilities.", "local.", "ai.")):
                     continue
                 assert e.value_path.startswith("settings."), \
                     f"{dtype}: {e.component} '{e.key}' value_path={e.value_path!r}"

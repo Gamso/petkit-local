@@ -189,6 +189,36 @@ def timezone_push_due(device: Device, when: float | None = None) -> float | None
     return target
 
 
+#: The UTC offsets a device may be given, in hours: every zone in use lies between.
+TZ_MIN, TZ_MAX = -12.0, 14.0
+
+
+def timezone_view(d: Device) -> dict[str, Any]:
+    """The effective UTC offset and each source that could have supplied it.
+
+    All are shown because an effective `0.0` otherwise gives no clue whether UTC
+    was chosen or merely inherited — and a device provisioned before the BLE
+    payload carried a timezone reports exactly that. `source` names which rung of
+    `Device.timezone_offset` actually won, so `locale` here means the offset was
+    recovered from the zone name the device sent, not from the number it did.
+    """
+    override = to_float(d.config.get("timezone"), None)
+    reported = to_float(d.config.get("reported_timezone"), None)
+    from_locale = offset_hours_for_locale(d.config.get("locale"))
+    return {
+        "effective": d.timezone_offset,
+        "override": override,
+        "reported": reported,
+        "locale": d.config.get("locale", ""),
+        # What the device was last TOLD (by this endpoint or the DST loop), as
+        # opposed to `reported`, which is what it last SAID at signup.
+        "pushed": to_float(d.config.get(TIMEZONE_PUSHED_KEY), None),
+        "source": "override" if override is not None
+        else "locale" if from_locale is not None
+        else "device" if reported is not None else "server",
+    }
+
+
 async def push_timezone(device: Device, bridge: Any, hub: EventHub | None,
                         offset: float | None = None) -> str:
     """Send `offset` (default: the device's effective one) as a `property.set`.

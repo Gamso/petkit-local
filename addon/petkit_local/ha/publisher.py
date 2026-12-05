@@ -36,7 +36,7 @@ from petkit_local.ha.discovery import (STATUS_TOPIC, EntityDef, build_discovery_
                                        discovery_topic)
 from petkit_local.devices.state_parsers import apply_consumable_state
 from petkit_local.events.normalize import MQTT_ENVELOPE_KEYS, apply_feed_plan_state
-from petkit_local.ha.commands import LOCAL_DEFAULTS, multi_config_texts
+from petkit_local.ha.commands import LOCAL_DEFAULTS, ai_state, multi_config_texts
 from petkit_local.utils.const import DEVICE_NAMES
 from petkit_local.utils.jsonio import read_bytes
 
@@ -607,7 +607,7 @@ class HAPublisher:
         Returns:
             ``{"state": {...device telemetry...}, "settings": {...},
             "schedule": "<json string>", "feed_schedule": "<json string>",
-            "capabilities": {name: bool}, "local": {...},
+            "capabilities": {name: bool}, "ai": {"enabled": bool}, "local": {...},
             "multi_config": {field: "HH:MM-HH:MM, ..."}}``. The two schedules
             are JSON *strings* on purpose: they back `text` entities, whose
             value is a string. The top-level keys are exactly the first segment
@@ -660,6 +660,7 @@ class HAPublisher:
             "schedule": json.dumps(device.config.get("schedule", [])),
             "feed_schedule": json.dumps(device.config.get("feed_schedule", {})),
             "capabilities": {ct: (ct in enabled) for ct in Device.CAPABILITY_TYPES},
+            "ai": ai_state(device),
             "local": {**LOCAL_DEFAULTS, **(device.config.get("local") or {})},
             # The `*MultiRange` windows as `HH:MM-HH:MM`, for the range `text`
             # entities (`ha/entities/text.py::FOUNTAIN_W7H_RANGE_TEXT`).
