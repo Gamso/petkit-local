@@ -11,6 +11,14 @@
   **Facial Recognition** switch, shown in Home Assistant and in the app on every
   device that does recognition; it is the panel's AI toggle, stored in the same
   place.
+- **An EverSweet Max 2 (CTW3) shows its light and do-not-disturb schedules**
+  (issue #148). Each time its parent opens the Bluetooth link, the fountain is
+  also asked for both schedules (cmd 215 and 216, as PetKit's app asks), which
+  it answers through a parent's relay. Three new read-only entities: **Light
+  Schedule** (whether the light follows its schedule), **Light Hours** and
+  **Do Not Disturb Hours** (`22:00-06:00`). The battery read the issue also
+  named is not added: the status block already carries the battery voltage and
+  percentage.
 
 ### Fixed
 

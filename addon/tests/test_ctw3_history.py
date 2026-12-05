@@ -35,7 +35,9 @@ from petkit_local.mqtt import ble_relay
 from petkit_local.mqtt.bridge import MQTTBridge
 from tests.test_app_api import PASSWORD
 from tests.test_app_api_accessories import CTW3_ID, AccessoryEnv
-from tests.test_ble_accessories import CTW3_CMD230, RELAY, _FakeClient, _decode_frame
+from tests.test_ble_accessories import (
+    CTW3_CMD230, DND_SCHEDULE, LIGHT_SCHEDULE, RELAY, _FakeClient, _decode_frame,
+)
 
 MAC = "a4c138aabbcc"
 #: A whole hour ago, on the second: inside every plausibility window.
@@ -174,12 +176,14 @@ def _connects(bridge):
 
 
 async def _link_up_and_answer(bridge, reg):
-    """A link-up, then the status and the settings its reads ask for."""
+    """A link-up, then the status, the settings and the schedules its reads ask for."""
     await bridge._handle_event(reg.get(10), "ble_relay_over", RELAY["over_link_up"])
     status = base64.b64decode(CTW3_CMD230)[:30]
     settings = bytes.fromhex("0303007804b0010300000100")
     await bridge._handle_event(reg.get(10), "ble_response", _response((210, status)))
     await bridge._handle_event(reg.get(10), "ble_response", _response((211, settings)))
+    await bridge._handle_event(reg.get(10), "ble_response", _response((215, LIGHT_SCHEDULE)))
+    await bridge._handle_event(reg.get(10), "ble_response", _response((216, DND_SCHEDULE)))
 
 
 async def _stored(store, device_id=700):
@@ -192,9 +196,9 @@ async def test_a_ctw3_that_answered_its_reads_is_asked_for_its_history(event_sto
     await _link_up_and_answer(bridge, reg)
 
     frames = _ble_frames(bridge)
-    assert [cmd for cmd, _ in frames] == [210, 211, 212]
+    assert [cmd for cmd, _ in frames] == [210, 211, 215, 216, 212]
     # The app's bytes exactly: an empty request, the next sequence number.
-    assert frames[2][1] == bytes.fromhex("fafcfdd401020000fb")
+    assert frames[4][1] == bytes.fromhex("fafcfdd401040000fb")
     # Not hung up: the 212 is now the read the session waits on.
     assert _connects(bridge) == []
     assert ble.get(700).history["asked_at"] > 0
@@ -206,7 +210,7 @@ async def test_a_status_push_after_the_request_does_not_hang_up_on_it(event_stor
     hung up 0.3 s after asking, before any history could come back."""
     bridge, reg, ble = _relay(event_store)
     await _link_up_and_answer(bridge, reg)
-    assert [cmd for cmd, _ in _ble_frames(bridge)] == [210, 211, 212]
+    assert [cmd for cmd, _ in _ble_frames(bridge)] == [210, 211, 215, 216, 212]
 
     await bridge._handle_event(reg.get(10), "ble_response", _response((252, b"\x00\x01")))
     await bridge._handle_event(reg.get(10), "ble_response", _response((252, b"\x00\x01")))
@@ -244,7 +248,7 @@ async def test_records_land_on_the_accessory_and_the_session_ends_when_all_are_i
     # All 12 announced bytes are in: now it hangs up.
     assert _connects(bridge) == [0]
     # And nothing beyond the request was ever sent.
-    assert [cmd for cmd, _ in _ble_frames(bridge)] == [210, 211, 212]
+    assert [cmd for cmd, _ in _ble_frames(bridge)] == [210, 211, 215, 216, 212]
 
 
 async def test_a_record_sent_twice_is_one_drink(event_store):
@@ -304,6 +308,8 @@ async def test_a_history_is_asked_for_once_per_interval(event_store, monkeypatch
         await bridge._handle_event(reg.get(10), "ble_relay_over", later)
         status = base64.b64decode(CTW3_CMD230)
         await bridge._handle_event(reg.get(10), "ble_response", _response((230, status)))
+        await bridge._handle_event(reg.get(10), "ble_response",
+                                   _response((215, LIGHT_SCHEDULE), (216, DND_SCHEDULE)))
 
     # The first link-up asks; 240 s later it does not; 1140 s later it does.
     assert [cmd for cmd, _ in _ble_frames(bridge)].count(212) == 2

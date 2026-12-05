@@ -37,13 +37,13 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from petkit_local.devices.ble import (
-    CMD_DEVICE_STATUS, CMD_STREAM_END, CTW3_RECORD_LEN, HistoryFrames, announce_drinks,
-    ble_command_frame, ble_read_frame, history_cursor, parse_ctw3_history, parser_for,
-    store_drink_records,
+    CMD_DEVICE_STATUS, CMD_GET_CONFIG, CMD_GET_STATE, CMD_STREAM_END, CTW3_RECORD_LEN,
+    HistoryFrames, announce_drinks, ble_command_frame, ble_read_frame, history_cursor,
+    parse_ctw3_history, parser_for, store_drink_records,
 )
 from petkit_local.devices.ble.framing import _iter_ble_frames
 from petkit_local.events.codes import (
-    BLE_HISTORY_SYNC_CMD, BLE_HISTORY_SYNC_TYPES, BLE_LINK_NOTICES, BLE_LINK_UP_READS,
+    BLE_HISTORY_SYNC_CMD, BLE_HISTORY_SYNC_TYPES, BLE_LINK_NOTICES, ble_link_up_reads,
     ble_opcode_label,
 )
 from petkit_local.utils.coerce import to_float, to_int
@@ -431,12 +431,15 @@ class BLERelay:
                                event_id: str) -> None:
         """Ask a fountain for its status and its settings, once per link-up.
 
+        A CTW3 is asked for its light and do-not-disturb schedules as well
+        (`codes.ble_link_up_reads`).
+
         Only an accessory with a frame decoder is asked: that is the fountains,
         and a reply nothing here can read would only be logged. Bounded twice —
-        two reads per link-up and no retry, so a fountain that does not answer
-        costs two frames per poll interval rather than a parent's radio held
-        busy (see `_handle_ble_response` on why a retry here would race the
-        next poll).
+        a fixed set of reads per link-up and no retry, so a fountain that does
+        not answer costs those frames per poll interval rather than a parent's
+        radio held busy (see `_handle_ble_response` on why a retry here would
+        race the next poll).
         """
         if parser_for(ble.ble_type) is None:
             return
@@ -449,7 +452,7 @@ class BLERelay:
         # is reported now rather than carried into this one.
         self._finish_history(ble)
         sent = set()
-        for cmd in BLE_LINK_UP_READS:
+        for cmd in ble_link_up_reads(ble.ble_type):
             if await self.publish_ble_read(device, ble, cmd):
                 sent.add(cmd)
         self._pending_reads[ble.petkit_id] = sent
@@ -797,11 +800,12 @@ class BLERelay:
             if fragment:
                 pending -= answered
                 if CMD_DEVICE_STATUS in answered:
-                    # A 230 answers the status and settings reads, never the
-                    # 212: a CTW3 pushes one unasked right after the history
-                    # request, and clearing everything hung up 0.3 s after
-                    # asking, before the reply could come (#126).
-                    pending &= {BLE_HISTORY_SYNC_CMD}
+                    # A 230 answers the status and settings reads, and only
+                    # those: not the 212 -- a CTW3 pushes one unasked right
+                    # after the history request, and clearing everything hung
+                    # up 0.3 s after asking, before the reply could come
+                    # (#126) -- and not the schedules either.
+                    pending -= {CMD_GET_STATE, CMD_GET_CONFIG}
             if history.pending is not None:
                 pending.discard(BLE_HISTORY_SYNC_CMD)
         # History progress ends a session only once a 212 reply has said how
