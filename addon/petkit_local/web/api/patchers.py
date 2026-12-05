@@ -28,8 +28,8 @@ from petkit_local.patchers.common import (
     DEVICE_HTTPD_PORT, TALK_SINK_NAME, TALK_SINK_SCRIPT, app_init_wrapper_path,
     build_wrapper_remove_cmd, cleanup_staged, detect_patch_storage_dir,
     download_from_device, ensure_space_for, generate_app_init_wrapper, md5hex,
-    patched_file_path, patcher_device_files, send_run_cmd, stage_file,
-    wait_for_heartbeat,
+    httpd_start_command, patched_file_path, patcher_device_files, send_run_cmd,
+    stage_file, wait_for_heartbeat,
 )
 from petkit_local.patchers.mqtt import PATCHER_INFO as MQTT_PATCHER, patch_ctrl
 from petkit_local.patchers.ssh import (
@@ -269,7 +269,7 @@ async def _patcher_apply(d: Device, patcher_id: str, device_ip: str, download_ba
 
     if patcher_id in ("mqtt", "cloud", "cacert"):
         hub.publish("patcher", did, f"{P} starting temp httpd on device...")
-        await send_run_cmd(d, f"busybox httpd -p {DEVICE_HTTPD_PORT} -h /app/bin &", bridge)
+        await send_run_cmd(d, httpd_start_command(DEVICE_HTTPD_PORT, "/app/bin"), bridge)
         await asyncio.sleep(12)
 
         try:
@@ -333,7 +333,7 @@ async def _patcher_apply(d: Device, patcher_id: str, device_ip: str, download_ba
             return
 
         hub.publish("patcher", did, f"{P} starting temp httpd on device...")
-        await send_run_cmd(d, f"busybox httpd -p {DEVICE_HTTPD_PORT} -h /app/bin &", bridge)
+        await send_run_cmd(d, httpd_start_command(DEVICE_HTTPD_PORT, "/app/bin"), bridge)
         await asyncio.sleep(12)
 
         try:

@@ -23,6 +23,14 @@
   ("skipped (bowl not empty)") arrived from a D4SH beside two portions from
   one hopper and one from the other; such a meal now shows `result 10`, graded
   conflicted, and a skip still reads as one when nothing came out.
+- **Patchers no longer time out on a Dual-Hopper 2 whose httpd never starts**
+  (issue #172, upstream alex-so-3/petkit-local#56). A patcher reads files and
+  command output off the device through a temporary `busybox httpd`, started
+  in busybox's daemon mode. On a D4SH's BusyBox v1.35.0 that mode spins
+  without ever binding its port, so every run failed after 60 s with "could
+  not determine writable patch storage". The httpd is now started in the
+  foreground and put in the background by the shell, which binds on every
+  build.
 
 ## 2.4.0 — 2026-11-29
 
