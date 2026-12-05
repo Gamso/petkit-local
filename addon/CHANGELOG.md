@@ -14,6 +14,15 @@
 
 ### Fixed
 
+- **A feeder's meal result is no longer read in a litter box's words** (issue
+  #166). In a feed's event detail, `result` was rendered through the cleaning
+  cycle's table (a D4SH meal read "terminated") and `err_code` through the
+  feed-result table, which names `result`. Both now use what is known of a
+  feed: `result` through the feed results, `err_code` as its raw number.
+- **A meal that dispensed food is no longer called skipped.** `result: 10`
+  ("skipped (bowl not empty)") arrived from a D4SH beside two portions from
+  one hopper and one from the other; such a meal now shows `result 10`, graded
+  conflicted, and a skip still reads as one when nothing came out.
 - **Patchers no longer time out on a Dual-Hopper 2 whose httpd never starts**
   (issue #172, upstream alex-so-3/petkit-local#56). A patcher reads files and
   command output off the device through a temporary `busybox httpd`, started
