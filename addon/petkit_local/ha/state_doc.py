@@ -13,7 +13,7 @@ from typing import Any
 from petkit_local.devices.base import Device
 from petkit_local.devices.state_parsers import apply_consumable_state
 from petkit_local.events.normalize import apply_feed_plan_state
-from petkit_local.ha.commands import LOCAL_DEFAULTS, multi_config_texts
+from petkit_local.ha.commands import LOCAL_DEFAULTS, ai_state, multi_config_texts
 
 
 def entity_state_doc(d: Device) -> dict[str, Any]:
@@ -33,6 +33,7 @@ def entity_state_doc(d: Device) -> dict[str, Any]:
         "schedule": d.config.get("schedule", []),
         "feed_schedule": d.config.get("feed_schedule", {}),
         "capabilities": {ct: (ct in enabled) for ct in d.CAPABILITY_TYPES},
+        "ai": ai_state(d),
         # Without it every `local.` control reads empty here while HA shows
         # its value -- and the paused-plan switch would read as off.
         "local": {**LOCAL_DEFAULTS, **(d.config.get("local") or {})},

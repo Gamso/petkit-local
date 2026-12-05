@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- **The phone app can set a device's time zone and its facial recognition**
+  (issue #169), until now panel-only. The time zone is
+  `GET`/`PUT /app/v1/devices/{id}/timezone`: automatic or a fixed offset, pushed
+  to the device as the panel's override is. Facial recognition is a new
+  **Facial Recognition** switch, shown in Home Assistant and in the app on every
+  device that does recognition; it is the panel's AI toggle, stored in the same
+  place.
+
 ## 2.4.0 — 2026-11-29
 
 ### Before you update

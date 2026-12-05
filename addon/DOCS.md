@@ -517,7 +517,13 @@ and sent the same way whichever of the two changed it:
   fountain, deep clean, flip the camera) cannot be undone, and the API refuses
   them unless the app confirms explicitly.
 - **Settings** — the switches, numbers, lists and times Home Assistant can
-  set, within the same bounds.
+  set, within the same bounds. That includes **Facial Recognition** on a device
+  that does it, the panel's AI toggle: off, the device is given no faces to
+  recognise.
+- **A device's time zone** — automatic (from the zone the device reported,
+  daylight saving followed) or a fixed offset, the panel's override
+  (`GET`/`PUT /app/v1/devices/{id}/timezone`). A wrong one moves every meal and
+  cleaning time by as many hours.
 - **Pets for recognition** in proxy mode — PetKit's pets or this app's
   (`GET`/`PATCH /app/v1/settings/pets-source`); proxy mode itself is set in
   the panel only.

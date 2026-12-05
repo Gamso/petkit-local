@@ -484,8 +484,8 @@ def test_every_settable_w7h_field_is_one_the_firmware_dispatches():
     for entity in get_entities_for_device(device):
         if entity.component not in ("switch", "number", "select"):
             continue
-        if entity.value_path.startswith("capabilities."):
-            continue          # local-only; the STS reply is the control point
+        if entity.value_path.startswith(("capabilities.", "ai.")):
+            continue          # local-only: the STS reply / dev_discern_pic decide
         result = handle_ha_command(
             device, entity, "ON" if entity.component == "switch" else "1")
         assert result is not None, f"{entity.key} sends nothing at all"

@@ -51,6 +51,10 @@ PROPERTY_SET_SUFFIX = "property/set"
 # control point, and the device picks the change up on its next poll.
 CAPABILITY_VALUE_PREFIX = "capabilities."
 
+# The facial-recognition switch (ha/entities/switches.py::AI_SWITCHES): stored
+# here, nothing pushed. The device learns it at its next `dev_discern_pic`.
+AI_VALUE_PREFIX = "ai."
+
 # Controls that exist only here. `local.<field>` is stored in
 # `device.config["local"]` and NEVER sent anywhere: the per-hopper portion
 # counts a dual-hopper feed reads are our intent, not a device setting.
@@ -875,6 +879,14 @@ def store_multi_range(device: Device, target: str, value: list) -> None:
     device.config.setdefault("multi_config", {})[target] = value
 
 
+def ai_state(device: Device) -> dict[str, bool]:
+    """The `ai` block of the state document: recognition on, as the panel stores it.
+
+    On by default, as `dev_discern_pic` serves faces unless told otherwise.
+    """
+    return {"enabled": bool(device.config.get("ai_enabled", True))}
+
+
 def handle_ha_command(device: Device, entity: EntityDef, payload: str) -> Command | None:
     """Route one HA command for `entity`, mutating `device` where it applies.
 
@@ -908,6 +920,13 @@ def handle_ha_command(device: Device, entity: EntityDef, payload: str) -> Comman
         log.info("Capability %s=%s for device %d (STS is the control point - "
                 "takes effect on the next dev_oss_sts_info_new_v2 poll)",
                 cap, value, device.petkit_id)
+        return None
+
+    if comp == "switch" and entity.value_path.startswith(AI_VALUE_PREFIX):
+        value = bool(_coerce_switch(payload))
+        device.config["ai_enabled"] = value
+        log.info("Facial recognition %s for device %d (applied at its next "
+                 "dev_discern_pic)", "on" if value else "off", device.petkit_id)
         return None
 
     if comp == "button":

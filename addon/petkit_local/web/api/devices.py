@@ -17,7 +17,7 @@ from aiohttp import web
 
 from petkit_local.devices import defaults
 from petkit_local.devices.base import (
-    GENERATION_KEY, GENERATION_LEARNED_KEY, TIMEZONE_PUSHED_KEY, Device, learned_generations,
+    GENERATION_KEY, GENERATION_LEARNED_KEY, Device, learned_generations,
     resolve_generation,
 )
 from petkit_local.events import codes
@@ -26,11 +26,10 @@ from petkit_local.ha.commands import (
     ALL_ACTIONS, DESTRUCTIVE_ACTIONS, Refused, device_actions, handle_ha_command,
 )
 from petkit_local.ha.state_doc import entity_state_doc as _state_doc
-from petkit_local.ha.timezone_sync import push_timezone
+from petkit_local.ha.timezone_sync import TZ_MAX, TZ_MIN, push_timezone, timezone_view
 from petkit_local.media.go2rtc import stream_urls_with_rtsp
 from petkit_local.mqtt.broker import delivery_view
 from petkit_local.utils.coerce import to_float
-from petkit_local.utils.timeutil import offset_hours_for_locale
 from petkit_local.utils.const import (
     MODEL_GENERATIONS, device_display_name, valid_generation,
 )
@@ -122,32 +121,6 @@ def _capabilities_view(d: Device) -> dict[str, Any]:
     return {
         "is_camera": d.is_camera,
         "capabilities": {ct: (ct in enabled) for ct in Device.CAPABILITY_TYPES},
-    }
-
-
-def _timezone_view(d: Device) -> dict[str, Any]:
-    """The effective UTC offset and each source that could have supplied it.
-
-    All are shown because an effective `0.0` otherwise gives no clue whether UTC
-    was chosen or merely inherited — and a device provisioned before the BLE
-    payload carried a timezone reports exactly that. `source` names which rung of
-    `Device.timezone_offset` actually won, so `locale` here means the offset was
-    recovered from the zone name the device sent, not from the number it did.
-    """
-    override = to_float(d.config.get("timezone"), None)
-    reported = to_float(d.config.get("reported_timezone"), None)
-    from_locale = offset_hours_for_locale(d.config.get("locale"))
-    return {
-        "effective": d.timezone_offset,
-        "override": override,
-        "reported": reported,
-        "locale": d.config.get("locale", ""),
-        # What the device was last TOLD (by this endpoint or the DST loop), as
-        # opposed to `reported`, which is what it last SAID at signup.
-        "pushed": to_float(d.config.get(TIMEZONE_PUSHED_KEY), None),
-        "source": "override" if override is not None
-        else "locale" if from_locale is not None
-        else "device" if reported is not None else "server",
     }
 
 
@@ -290,7 +263,7 @@ async def api_device_detail(request: web.Request) -> web.Response:
         # per device refreshing on every WebSocket tick, four requests each was
         # the difference between idle and a steady stream of them.
         "capInfo": _capabilities_view(d) if d.is_camera else None,
-        "timezoneInfo": _timezone_view(d),
+        "timezoneInfo": timezone_view(d),
         "modelInfo": _model_view(d),
         "logInfo": _log_settings_view(d, request),
         "aiInfo": _ai_view(d) if d.supports_ai else None,
@@ -390,7 +363,6 @@ async def api_send_command(request: web.Request) -> web.Response:
     return await _deliver(hub, bridge, d, suffix, envelope, transport)
 
 
-_TZ_MIN, _TZ_MAX = -12.0, 14.0
 
 
 async def api_timezone(request: web.Request) -> web.Response:
@@ -420,7 +392,7 @@ async def api_timezone(request: web.Request) -> web.Response:
     d = _device_or_404(request)
 
     if request.method == "GET":
-        return web.json_response(_timezone_view(d))
+        return web.json_response(timezone_view(d))
 
     body = await _json_body(request)
     if "timezone" not in body:
@@ -432,10 +404,10 @@ async def api_timezone(request: web.Request) -> web.Response:
     else:
         # `bool` is an int in Python and would coerce to 0.0/1.0 as an offset.
         value = None if isinstance(raw, bool) else to_float(raw, None)
-        if value is None or not _TZ_MIN <= value <= _TZ_MAX:
+        if value is None or not TZ_MIN <= value <= TZ_MAX:
             return web.json_response(
-                {"error": f"timezone must be a number between {_TZ_MIN:g} "
-                          f"and {_TZ_MAX:g}"}, status=400)
+                {"error": f"timezone must be a number between {TZ_MIN:g} "
+                          f"and {TZ_MAX:g}"}, status=400)
         d.config["timezone"] = value
 
     # The runtime clock only moves for a `property.set{timezone}` whose value is
@@ -450,7 +422,7 @@ async def api_timezone(request: web.Request) -> web.Response:
     delivered = await push_timezone(d, request.app.get(BRIDGE), request.app[HUB])
     reg.save()
 
-    return web.json_response({"ok": True, "delivered": delivered, **_timezone_view(d)})
+    return web.json_response({"ok": True, "delivered": delivered, **timezone_view(d)})
 
 
 async def api_model(request: web.Request) -> web.Response:

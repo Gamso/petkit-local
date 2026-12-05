@@ -356,6 +356,17 @@ CAPABILITY_SWITCHES = [
               entity_category="config"),
 ]
 
+# On-device facial recognition (`Device.supports_ai`). Not a device setting:
+# `dev_discern_config` carries no on/off field, so "off" is said by serving an
+# empty face list at `dev_discern_pic` (`http/handlers/discern.py`). Stored as
+# `config["ai_enabled"]`, the panel's AI toggle, and routed specially in
+# `ha/commands.py`. Appended per device, only where the device does recognition.
+AI_SWITCHES = [
+    EntityDef(component="switch", key="ai_recognition", name="Facial Recognition",
+              value_path="ai.enabled", icon="mdi:face-recognition",
+              entity_category="config"),
+]
+
 PURIFIER_SWITCHES = [
     EntityDef(component="switch", key="indicator_light", name="Indicator Light",
               value_path="settings.lightMode", icon="mdi:lightbulb"),
