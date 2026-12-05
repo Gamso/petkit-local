@@ -180,7 +180,7 @@ async def test_a_fountain_detail_offers_its_filter_reset_as_destructive(a: Acces
     detail = (await a.json(f"/devices/{CTW3_ID}"))["device"]
     _Schemas().check(detail, "DeviceDetail")
     assert detail["actions"] == [{"key": "ctw3_reset_filter", "name": "Reset Filter",
-                                  "destructive": True}]
+                                  "destructive": True, "description": None}]
     assert {"ctw3_mode", "ctw3_power"} <= {e["key"] for e in detail["entities"]
                                            if e["settable"]}
 

@@ -2002,6 +2002,12 @@ components:
         destructive:
           type: boolean
           description: "Cannot be undone; confirm with the user, then send `{\"confirm\": true}`."
+        description:
+          type: [string, "null"]
+          description: >-
+            What the button really does, in English, where its name promises more
+            (`food_replenished` only acknowledges the food-low alert). Null for most
+            actions. Show it beside the button; translate it by `key` like the name.
 
     ActionRequest:
       type: object

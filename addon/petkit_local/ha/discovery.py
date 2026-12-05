@@ -76,6 +76,9 @@ class EntityDef:
             unbounded.
         payload_on, payload_off: `switch` payloads, used for BOTH the command
             payload and the state HA matches against.
+        description: one or two plain sentences for a button whose name says
+            more than it does. Shown by the panel and served by the app API;
+            HA's MQTT discovery has no field for it. Empty for most buttons.
     """
 
     component: str
@@ -98,6 +101,7 @@ class EntityDef:
     step: float = 1
     payload_on: str = "ON"
     payload_off: str = "OFF"
+    description: str = ""
 
     @property
     def unique_id_suffix(self) -> str:

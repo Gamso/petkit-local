@@ -503,6 +503,8 @@ FEEDER_ACTIONS = {
     # HTTP endpoints in the cloud API; delivered as property.set locally (best-effort)
     "reset_desiccant": lambda device: (
         PROPERTY_SET_SUFFIX, make_mqtt_property_set({"desiccantTime": 0})),
+    # No visible effect on a D4SH: a full feed from a hopper is what clears its
+    # food flag (issue #167; the button's description says so).
     "food_replenished": lambda device: (
         PROPERTY_SET_SUFFIX, make_mqtt_property_set({"food": 1})),
     "play_sound": lambda device: (
