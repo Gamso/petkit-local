@@ -14,7 +14,7 @@ from petkit_local.devices.base import Device
 from petkit_local.patchers.common import (
     SPACE_MARGIN_BYTES, WRAPPER_RESERVE_BYTES, InsufficientDeviceSpace,
     ensure_space_for, parse_df_available_bytes, parse_wc_c_sizes,
-    required_free_bytes, run_cmd_capture,
+    httpd_start_command, required_free_bytes, run_cmd_capture,
 )
 from petkit_local.web.api.patchers import ALL_PATCHERS
 
@@ -62,7 +62,12 @@ async def test_the_command_writes_atomically_and_only_then_serves_it():
     assert "mv /tmp/pk_" in sent
     # The rename precedes the server, not the other way round.
     assert sent.index("mv /tmp/pk_") < sent.index("busybox httpd")
-    assert f"busybox httpd -p {port} -h /tmp" in sent
+    assert f"busybox httpd -f -p {port} -h /tmp &" in sent
+
+
+def test_every_device_httpd_starts_in_the_foreground_behind_the_shell():
+    """Daemon mode never binds on a D4SH's BusyBox v1.35.0 (issue #172)."""
+    assert httpd_start_command(8888, "/app/bin") == "busybox httpd -f -p 8888 -h /app/bin &"
 
 
 async def test_output_comes_back_with_the_sentinel_stripped():

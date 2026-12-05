@@ -30,6 +30,19 @@ DEVICE_HTTPD_PORT = 8888
 DEVICE_PROBE_PORT = 8889
 STAGE_DIR = "/tmp/petkit_patcher"
 
+
+def httpd_start_command(port: int, root: str) -> str:
+    """The shell command that starts a busybox httpd on the device, serving `root`.
+
+    In the foreground (`-f`), put in the background by the shell, never in
+    busybox's own daemon mode: on a D4SH's BusyBox v1.35.0 a daemonised httpd
+    spins at full CPU and never binds its port, so nothing could be fetched and
+    every patcher timed out (issue #172, upstream alex-so-3/petkit-local#56).
+    `-f &` binds on every build. Starting one on a port already held fails and
+    leaves the running one serving, as before.
+    """
+    return f"busybox httpd -f -p {port} -h {root} &"
+
 #: app_init.sh is ~1 KB today and every patcher rewrites it.
 WRAPPER_RESERVE_BYTES = 4096
 #: Slack for a jffs2 erase block and its metadata. Kept small deliberately:
@@ -251,7 +264,7 @@ async def run_cmd_capture(device: Device, device_ip: str, command: str, *,
         f"{{ {command}; }} > {out}.part 2>&1; "
         f"echo {sentinel} >> {out}.part; "
         f"mv {out}.part {out}; "
-        f"busybox httpd -p {port} -h /tmp"
+        f"{httpd_start_command(port, '/tmp')}"
     ), bridge)
 
     deadline = time.time() + timeout
