@@ -53,7 +53,7 @@ from petkit_local.ha.entities.sensors import (
     PURIFIER_BINARY_SENSORS, PURIFIER_SENSORS,
 )
 from petkit_local.ha.entities.switches import (
-    CAPABILITY_SWITCHES,
+    AI_SWITCHES, CAPABILITY_SWITCHES,
     FEEDER_CAMERA_SWITCHES, FEEDER_SWITCHES,
     FOUNTAIN_SWITCHES, FOUNTAIN_W7H_CAMERA_SWITCHES, FOUNTAIN_W7H_SWITCHES,
     LITTER_CAMERA_SWITCHES, LITTER_SWITCHES, LITTER_T4_K3_SWITCHES, LITTER_T6_SWITCHES,
@@ -567,6 +567,10 @@ def get_entities_for_device(device: Device) -> list[EntityDef]:
         # when the set changes and clears the one that went.
         if has_linked_k3(device):
             entities.extend(LITTER_T4_K3_SWITCHES)
+    # Last too, and for the same reason: `supports_ai` can turn on when the
+    # device first asks for its recognition data (`Device.supports_ai`).
+    if device.supports_ai:
+        entities = [*entities, *AI_SWITCHES]
     return entities
 
 

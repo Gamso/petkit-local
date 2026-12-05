@@ -43,7 +43,7 @@ from petkit_local.app_api.appkeys import (
     THROTTLE, UPDATE_FEED, VIDEO_SESSIONS,
 )
 from petkit_local.app_api.handlers import (
-    accessories, auth, controls, devices, feeding, media, meta, notifications, pets, push,
+    accessories, auth, clock, controls, devices, feeding, media, meta, notifications, pets, push,
     settings, talk, timeline, updates, video,
 )
 from petkit_local.app_api.middleware import app_api_middleware
@@ -86,6 +86,8 @@ ROUTES: tuple[tuple[str, str, Handler], ...] = (
     ("GET", "/devices/{id}", devices.device_detail),
     ("POST", "/devices/{id}/actions/{action}", controls.run_action),
     ("PUT", "/devices/{id}/entities/{key}", controls.set_entity),
+    ("GET", "/devices/{id}/timezone", clock.get_timezone),
+    ("PUT", "/devices/{id}/timezone", clock.put_timezone),
     ("GET", "/devices/{id}/schedule", feeding.get_schedule),
     ("PUT", "/devices/{id}/schedule", feeding.put_schedule),
     ("GET", "/devices/{id}/deferred-feeds", feeding.list_deferred_feeds),

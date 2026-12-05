@@ -421,3 +421,62 @@ async def test_writes_need_a_session(w: WriteEnv):
         r = await w.client.request(method, PREFIX + path, json={"value": 1})
         await _refused(r, 401, "invalid_token")
     assert not w.device.command_queue
+
+
+# --- time zone and facial recognition (issue #169) ----------------------------------
+
+async def test_the_time_zone_reads_where_it_comes_from(w: WriteEnv):
+    w.dual.config["locale"] = "Europe/Paris"
+    body = await (await w.call("GET", "/devices/201/timezone")).json()
+    assert body["override"] is None and body["source"] == "locale"
+    assert body["locale"] == "Europe/Paris"
+    _Schemas().check(body, "DeviceTimezone")
+
+
+async def test_a_fixed_time_zone_is_stored_and_pushed_as_a_string(w: WriteEnv):
+    r = await w.call("PUT", "/devices/201/timezone", {"override": 5.75})
+    body = await r.json()
+    assert r.status == 200, body
+    _Schemas().check(body, "TimezoneWriteResult")
+    assert body["delivered"] == "queued"
+    assert body["timezone"]["override"] == 5.75 and body["timezone"]["source"] == "override"
+    assert w.dual.config["timezone"] == 5.75
+    assert '"timezone": "5.75"' in json.dumps(w.dual.command_queue[-1])
+    assert 201 in w.publisher.states
+
+
+async def test_going_back_to_automatic_clears_the_override(w: WriteEnv):
+    w.dual.config["timezone"] = 3.0
+    w.dual.mqtt_connected = True
+    w.sink._client = object()  # what `push_timezone` reads as a connected bridge
+    body = await (await w.call("PUT", "/devices/201/timezone", {"override": None})).json()
+    assert body["delivered"] == "mqtt" and body["timezone"]["override"] is None
+    assert "timezone" not in w.dual.config
+    assert w.sink.published and '"timezone"' in json.dumps(w.sink.published[-1][2])
+
+
+async def test_an_invalid_time_zone_is_refused_and_nothing_changes(w: WriteEnv):
+    for bad in (15, -12.5, "2", True, [1]):
+        await _refused(await w.call("PUT", "/devices/201/timezone", {"override": bad}),
+                       422, "invalid_timezone")
+    await _refused(await w.call("PUT", "/devices/201/timezone", {}), 400, "bad_request")
+    await _refused(await w.call("PUT", "/devices/999/timezone", {"override": 1}),
+                   404, "device_not_found")
+    assert "timezone" not in w.dual.config and not w.dual.command_queue
+
+
+async def test_facial_recognition_is_a_switch_only_where_the_device_does_it(w: WriteEnv):
+    def keys(detail):
+        return [e["key"] for e in detail["entities"]]
+
+    w.dual.config["generation"] = 1
+    detail = (await (await w.call("GET", "/devices/201")).json())["device"]
+    assert "ai_recognition" not in keys(detail)
+    w.dual.config["ai_observed"] = True
+    detail = (await (await w.call("GET", "/devices/201")).json())["device"]
+    entity = next(e for e in detail["entities"] if e["key"] == "ai_recognition")
+    assert entity["settable"] and entity["value"] is True
+    r = await w.call("PUT", "/devices/201/entities/ai_recognition", {"value": False})
+    body = await r.json()
+    assert body["delivered"] == "local" and body["entity"]["value"] is False
+    assert w.dual.config["ai_enabled"] is False and not w.dual.command_queue
