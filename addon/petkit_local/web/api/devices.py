@@ -256,7 +256,8 @@ async def api_device_detail(request: web.Request) -> web.Response:
         # to hit by accident were in the middle of the ones you press daily.
         "actions": sorted(
             ({"key": e.key, "name": e.name,
-              "destructive": e.key in DESTRUCTIVE_ACTIONS}
+              "destructive": e.key in DESTRUCTIVE_ACTIONS,
+              "description": e.description}
              for e in device_actions(entities)),
             key=lambda a: a["destructive"]),
         # The sidecars, so rendering one device costs one request. With a panel

@@ -438,6 +438,24 @@ async def test_only_costly_actions_are_flagged_destructive_and_they_sort_last():
         await c.close()
 
 
+async def test_food_replenished_carries_its_description_to_the_panel():
+    """Issue #167: the button promises more than it does, so the panel shows a
+    `?` beside it saying it only acknowledges the food-low alert."""
+    from petkit_local.devices.registry import DeviceRegistry
+    reg = DeviceRegistry()
+    reg.get_or_create(petkit_id=1, device_type="d4sh", serial_number="SN")
+    app, reg, hub = _panel(reg=reg)
+    c = await _mk_client(app)
+    try:
+        actions = (await (await c.get("/api/devices/1")).json())["actions"]
+        by_key = {a["key"]: a for a in actions}
+        assert "Only acknowledges" in by_key["food_replenished"]["description"]
+        assert by_key["feed"]["description"] == ""
+    finally:
+        await c.close()
+    assert "a.description ? help(a.description)" in _static("js/devices.js")
+
+
 async def test_the_panel_runs_only_a_w7hs_own_actions_on_it():
     """The panel posts any `ALL_ACTIONS` key by name. Every litter action is a
     `start_action`, and 4, 7, 9 and 10 are on the W7H's accept list — where 5

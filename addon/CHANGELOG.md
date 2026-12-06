@@ -39,6 +39,12 @@
   not determine writable patch storage". The httpd is now started in the
   foreground and put in the background by the shell, which binds on every
   build.
+- **Food Replenished now says what it does** (issue #167). On a D4SH, five
+  presses left an empty hopper's `food2: 0` in place; what cleared it was a
+  feed from that hopper dispensing its full portion. The button stays on every
+  feeder that had it, with a description saying it only acknowledges the
+  food-low alert: a `?` beside it in the panel, and a new `description` field
+  on every action of the app API (null for most).
 
 ## 2.4.0 — 2026-11-29
 

@@ -73,11 +73,25 @@ LITTER_T6_BUTTONS = [
               icon="mdi:counter"),
 ]
 
+#: `food_replenished` promises more than it does (issue #167). On a D4SH,
+#: five presses left hopper 2's `food2: 0` in place; what cleared it was a feed
+#: from that hopper dispensing the full amount asked (4 of 4 -> `food2: 2`),
+#: while one that put out 1 of 4 left it at 0. PetKit's cloud has it as an HTTP
+#: call (`replenishedFood`) that probably only silences the reminder. Kept, as
+#: the owner chose, with a description saying so.
+FOOD_REPLENISHED_DESCRIPTION = (
+    "Only acknowledges the food-low alert; it does not reset the food level. "
+    "On a feeder that reports each hopper (a D4SH Dual-Hopper, for one), an empty "
+    "hopper clears only after a feed from it dispenses its full portion: refilling "
+    "and pressing this does not clear it."
+)
+
 FEEDER_BUTTONS = [
     EntityDef(component="button", key="feed", name="Feed", icon="mdi:food"),
     EntityDef(component="button", key="reset_desiccant", name="Reset Desiccant", icon="mdi:restart"),
     EntityDef(component="button", key="cancel_manual_feed", name="Cancel Manual Feed", icon="mdi:cancel"),
-    EntityDef(component="button", key="food_replenished", name="Food Replenished", icon="mdi:food-apple"),
+    EntityDef(component="button", key="food_replenished", name="Food Replenished", icon="mdi:food-apple",
+              description=FOOD_REPLENISHED_DESCRIPTION),
 ]
 
 #: Camera feeder buttons. `play_sound` plays the currently selected custom

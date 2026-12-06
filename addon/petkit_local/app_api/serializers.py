@@ -247,7 +247,8 @@ def entity_change(value: dict[str, Any]) -> dict[str, Any]:
 def device_action(entity: EntityDef) -> dict[str, Any]:
     """One button the app may press. `destructive` ones need `{"confirm": true}`."""
     return {"key": entity.key, "name": entity.name,
-            "destructive": entity.key in DESTRUCTIVE_ACTIONS}
+            "destructive": entity.key in DESTRUCTIVE_ACTIONS,
+            "description": entity.description or None}
 
 
 def device_entities(entities: list[EntityDef], doc: dict[str, Any]) -> list[dict[str, Any]]:
