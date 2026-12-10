@@ -83,7 +83,9 @@ EXPECTED_ENTITY_COUNTS = {
     # t5, t6, t7 and w7h +1: the Facial Recognition switch, appended to every
     # device that does recognition (`Device.supports_ai`, issue #169). A D4H or
     # D4SH gets it only once it is known to be a generation with an NPU.
-    "t3": 45, "t4": 46, "t5": 84, "t6": 99, "t7": 84,
+    # t5, t6, t7, d4h, d4sh and w7h +1 on 2026-12-10: Restart, on every
+    # embedded-Linux model (issue #180).
+    "t3": 45, "t4": 46, "t5": 85, "t6": 100, "t7": 85,
     # d4s +4 on 2026-10-08: a live D4S feeds with `amount1`/`amount2`, so it
     # gets the dual-hopper feed buttons and portion numbers (upstream PR #43).
     # d4 -6 on 2026-10-24: six entities no D4 report fills; retired from HA.
@@ -98,10 +100,10 @@ EXPECTED_ENTITY_COUNTS = {
     # and added selected_sound number + play_sound button. Net +6.
     # d4h -4 on 2026-10-23: Device Status and the D4SH's three IR readings,
     # none of which a D4H reports (upstream issue #36); retired from HA.
-    "d4h": 54, "d4sh": 68,
+    "d4h": 55, "d4sh": 69,
     # w7h +5: the deep clean and pump-reset buttons, and the deep-clean
     # stage, last-run and result sensors.
-    "w4": 24, "w5": 24, "ctw2": 24, "ctw3": 24, "w7h": 87,
+    "w4": 24, "w5": 24, "ctw2": 24, "ctw3": 24, "w7h": 88,
     "k2": 12, "k3": 12,
 }
 

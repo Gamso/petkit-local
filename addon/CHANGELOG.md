@@ -19,6 +19,13 @@
   **Do Not Disturb Hours** (`22:00-06:00`). The battery read the issue also
   named is not added: the status block already carries the battery voltage and
   percentage.
+- **A camera-generation device can be restarted from the panel, Home Assistant
+  and the app** (issue #180). A new **Restart** button on every embedded-Linux
+  model (T5, T6, T7, D4H, D4SH, W7H) sends `reboot` through the firmware's own
+  shell command, over MQTT or on the next heartbeat. It is confirmed before it
+  is sent: the device goes off line for about a minute. It is for a process
+  that stops while the device stays on line, as a D4SH's live video did after
+  4.7 days of uptime.
 
 ### Fixed
 

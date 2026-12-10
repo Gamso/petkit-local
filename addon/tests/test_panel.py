@@ -425,7 +425,8 @@ async def test_only_costly_actions_are_flagged_destructive_and_they_sort_last():
     try:
         actions = (await (await c.get("/api/devices/1")).json())["actions"]
         red = {a["key"] for a in actions if a["destructive"]}
-        assert red == {"dump_litter", "maintenance_start", "reset_n50", "reset_n60"}
+        assert red == {"dump_litter", "maintenance_start", "reset_n50", "reset_n60",
+                       "reboot"}
 
         # Recovery verbs must stay safe-looking and un-confirmed.
         safe = {a["key"] for a in actions if not a["destructive"]}
