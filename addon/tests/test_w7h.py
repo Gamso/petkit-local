@@ -586,10 +586,12 @@ def test_only_an_app_action_can_be_built():
 
 
 def test_the_w7h_buttons_are_exactly_the_apps_four_jobs_and_the_pump_reset():
+    """Plus Restart, every embedded-Linux model's (issue #180): not a job of
+    the app's, but the firmware's own shell `reboot`, nothing guessed."""
     _, idx = _w7h_index()
     buttons = sorted(k for k, e in idx.items() if e.component == "button")
     assert buttons == ["fountain_deep_clean", "fountain_drain", "fountain_flush",
-                       "fountain_refill", "fountain_reset_circulation_pump"]
+                       "fountain_refill", "fountain_reset_circulation_pump", "reboot"]
 
 
 def test_controls_the_app_does_not_have_are_gone():

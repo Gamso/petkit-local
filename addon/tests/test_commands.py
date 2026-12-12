@@ -530,6 +530,50 @@ def test_power_is_its_own_service_not_a_settings_write():
             "a power press must not write a setting the device never reads")
 
 
+@pytest.mark.parametrize("device_type", ["t5", "t6", "t7", "d4h", "d4sh", "w7h"])
+def test_every_embedded_linux_model_can_be_restarted(device_type):
+    """The restart is `ctrl`'s own shell command, which every embedded-Linux
+    model runs; the envelope is the patchers' own, so MQTT and the heartbeat
+    queue both carry it. Confirmed on a D4SH (fw 916, 2026-12-10)."""
+    dev = Device(device_type=device_type, petkit_id=6, serial_number="SN")
+    dev.config.setdefault("settings", defaults.default_settings(dev))
+    idx = _settable_index(dev)
+    assert "reboot" in idx
+    suffix, envelope = handle_ha_command(dev, idx["reboot"], "")
+    assert suffix == "user/get"
+    assert envelope == json.loads(patcher_common.build_run_cmd("reboot"))
+
+
+def test_a_queued_restart_reaches_the_heartbeat_as_the_patchers_envelope():
+    """With no MQTT session the restart waits for the heartbeat, which sends a
+    `msgType` frame as it is: without the queue's own markers."""
+    from petkit_local.http.handlers.heartbeat import _to_heartbeat_content
+
+    dev = Device(device_type="d4sh", petkit_id=9, serial_number="SN")
+    suffix, envelope = ALL_ACTIONS["reboot"](dev)
+    dev.queue_command(envelope, suffix)
+    content = json.loads(_to_heartbeat_content(dev.command_queue[0]))
+    assert content.pop("timestamp")
+    assert content == {"msgType": 0, "user_cmd": {"run_cmd": "reboot"}}
+
+
+@pytest.mark.parametrize("device_type", ["t3", "t4", "d4", "d4s", "w5", "ctw3"])
+def test_an_esp32_model_has_no_restart(device_type):
+    """No shell there to run it: the button would be delivered and ignored."""
+    dev = Device(device_type=device_type, petkit_id=7, serial_number="SN")
+    assert "reboot" not in {e.key for e in get_entities_for_device(dev)}
+
+
+def test_the_restart_comes_after_everything_already_published():
+    """Appended last, after the AI switches, so it moves no entity an install
+    already has in Home Assistant."""
+    dev = Device(device_type="d4sh", petkit_id=8, serial_number="SN")
+    dev.config["ai_observed"] = True
+    assert dev.supports_ai, "the AI switches are published"
+    keys = [e.key for e in get_entities_for_device(dev)]
+    assert keys[-1] == "reboot"
+
+
 def test_the_litter_type_seed_is_gone():
     """`sandType` was seeded as 0, which is not one of its three values, and
     `to_device_info` serves seeded settings back as the litter the box is

@@ -102,6 +102,17 @@ FEEDER_CAMERA_BUTTONS = [
               icon="mdi:play-circle", entity_category="config"),
 ]
 
+#: Every embedded-Linux model (`DEVICE_TYPES_NEXT_GEN`): a restart through
+#: the firmware's own shell command (`ha/commands.py::_reboot`). For a process
+#: that stopped working while the device stayed on line: a D4SH whose camera
+#: streamer answered with no frames after 4.7 days of uptime came back with it.
+REBOOT_BUTTON = EntityDef(
+    component="button", key="reboot", name="Restart", icon="mdi:restart-alert",
+    entity_category="config",
+    description="Restarts the device. It goes off line for about a minute, and "
+                "whatever it is doing (a meal, a cleaning) is cut short.",
+)
+
 #: A Dual-Hopper only. `feed` above already dispenses from both, so these are
 #: the one thing it cannot express: food from one hopper and not the other.
 #: PetKit's app does exactly this, and does it through the same service rather

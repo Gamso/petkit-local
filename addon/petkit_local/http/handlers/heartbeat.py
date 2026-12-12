@@ -224,8 +224,10 @@ def _to_heartbeat_content(cmd: Any) -> str:
     # Ours, not the device's: when the command was queued (`still_wanted`).
     cmd.pop(QUEUED_AT_KEY, None)
 
-    # Already in heartbeat format (has msgType)
+    # Already in heartbeat format (has msgType). A `user/get` frame queued
+    # through `Device.queue_command` (the restart) carries the suffix marker.
     if "msgType" in cmd:
+        cmd.pop("_service_suffix", None)
         if "timestamp" not in cmd:
             cmd["timestamp"] = int(time.time())
         return json.dumps(cmd)

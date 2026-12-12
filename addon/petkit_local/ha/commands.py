@@ -303,13 +303,32 @@ def _device_power(on: bool) -> Command:
     return ("power", _envelope("thing.service.power", {"power_action": int(on)}))
 
 
+def _reboot(_device: Device) -> Command:
+    """Restart an embedded-Linux device: `reboot` through `user_cmd.run_cmd`.
+
+    The same `msgType` envelope the patchers and the camera helper use
+    (`patchers/common.py::build_run_cmd`), so it goes out over MQTT on
+    `/{pk}/{dn}/user/get` or, with no session, on the next heartbeat: both
+    carry it, and `run_cmd` has no uptime guard. Busybox `reboot` stops the
+    processes and syncs before restarting, which a power cut does not.
+
+    `ctrl` also reads a `{"type": "devreboot"}` frame on `user/get`
+    (`server_cmd_parse.c`, D4SH fw 916): it runs `reboot -f`, unsynced, and
+    only past 60 s of uptime. It reaches the device over MQTT only, hence
+    `run_cmd` here.
+    """
+    return ("user/get", {"msgType": 0, "user_cmd": {"run_cmd": "reboot"}})
+
+
 #: Actions that are not one family's. Merged into `ALL_ACTIONS` alongside the
-#: per-category tables. Only the camera litter boxes publish them today: the
-#: W7H had them too, until the official app turned out to offer no power
-#: control (capture 2026-10-04).
+#: per-category tables. Only the camera litter boxes publish the power ones
+#: today: the W7H had them too, until the official app turned out to offer no
+#: power control (capture 2026-10-04). `reboot` is every embedded-Linux
+#: model's (`ha/categories.py::get_entities_for_device`).
 SHARED_ACTIONS = {
     "power_off": lambda device: _device_power(False),
     "power_on": lambda device: _device_power(True),
+    "reboot": _reboot,
 }
 
 LITTER_ACTIONS = {
@@ -591,6 +610,9 @@ ALL_ACTIONS = {**LITTER_ACTIONS, **FEEDER_ACTIONS, **FOUNTAIN_ACTIONS, **SHARED_
 #     aborts and latches a pump fault that refuses every later deep clean until
 #     it is reset by hand.
 DESTRUCTIVE_ACTIONS = frozenset({
+    # Takes the device off line for a minute or so, mid-meal or mid-clean if
+    # one is running.
+    "reboot",
     "dump_litter", "maintenance_start", "reset_n50", "reset_n60", "reset_desiccant",
     "fountain_drain", "fountain_deep_clean", "reset_bagbox",
     # The 180-degree flip repositions the camera; the small left/right steps do

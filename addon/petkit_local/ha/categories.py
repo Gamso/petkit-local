@@ -28,6 +28,7 @@ from petkit_local.ha.entities.buttons import (
     FEEDER_BUTTONS, FEEDER_CAMERA_BUTTONS, FEEDER_DUAL_BUTTONS,
     FOUNTAIN_BUTTONS, FOUNTAIN_W7H_BUTTONS,
     LITTER_BUTTONS, LITTER_CAMERA_BUTTONS, LITTER_T4_BUTTONS, LITTER_T6_BUTTONS,
+    REBOOT_BUTTON,
 )
 from petkit_local.ha.entities.camera import CAMERA_ENTITIES
 from petkit_local.ha.entities.events import (
@@ -571,6 +572,9 @@ def get_entities_for_device(device: Device) -> list[EntityDef]:
     # device first asks for its recognition data (`Device.supports_ai`).
     if device.supports_ai:
         entities = [*entities, *AI_SWITCHES]
+    # After the AI switches, so an install that already has them moves none.
+    if device.is_next_gen:
+        entities = [*entities, REBOOT_BUTTON]
     return entities
 
 
