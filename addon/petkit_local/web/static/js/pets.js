@@ -56,7 +56,7 @@ function faceDeviceBadges(f, ds) {
     ),
     ...(f.waiting_for || []).map(
       id =>
-        `<span class="badge warn" title="Not in the device's readback yet. It re-reads its mugshots at boot and about once an hour.">Waiting for ${name(id)}</span>`,
+        `<span class="badge warn" title="Not in the device's readback yet. A device on MQTT is asked to re-read its mugshots as soon as they change; otherwise it does at boot and about once an hour.">Waiting for ${name(id)}</span>`,
     ),
     ...(FACE_WARNINGS.get(f.id) || []).map(
       code => `<span class="badge bad">${esc(qualityWords(code))}</span>`,

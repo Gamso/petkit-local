@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- **A camera learns of a pet change at once** (issue #174). After a photo is
+  added or removed, a pet with photos is deleted or moved to other devices,
+  or **Facial Recognition** is switched, each camera concerned that is on MQTT
+  is sent `thing.service.discern {"discern_get": 1}`, PetKit's own nudge, and
+  fetches its faces again (`dev_discern_pic`). Until now it did so only at
+  boot and about hourly, which is why a new photo showed **Waiting for** for
+  up to an hour. Verified on a D4SH (fw 916): the request followed 13-14 ms
+  after each nudge. A burst of changes, such as a cloud import, sends one
+  nudge per device. A device on HTTP still waits for its own request.
+
 ## 2.5.0 — 2026-12-13
 
 ### New

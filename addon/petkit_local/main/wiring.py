@@ -27,6 +27,7 @@ from petkit_local.config import Config
 from petkit_local.devices.ble import BLERegistry
 from petkit_local.devices.registry import DeviceRegistry
 from petkit_local.events.store import EventStore
+from petkit_local.ha.discern_nudge import DiscernNudger
 from petkit_local.ha.publisher import HAPublisher
 from petkit_local.http.appkeys import (
     BACKGROUND_TASKS, BLE_REGISTRY, EVENT_HUB, EVENT_STORE, HA_PUBLISHER, ON_DEVICE_SEEN, ON_SIGNUP,
@@ -260,6 +261,10 @@ def build_services(config: Config, args: argparse.Namespace) -> Services:
     # Wire the downstream command path: HA setting changes -> device via MQTT.
     if ha_publisher and mqtt_bridge:
         ha_publisher.set_command_sink(mqtt_bridge)
+
+    # A pet or photo changed in the panel or the app: ask the cameras it
+    # touches to fetch their faces now, over MQTT (#174).
+    pet_registry.set_change_listener(DiscernNudger(registry, mqtt_bridge, hub).request)
 
     app = create_app(registry, app_config)
     app[BLE_REGISTRY] = ble_registry

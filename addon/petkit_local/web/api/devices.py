@@ -22,6 +22,7 @@ from petkit_local.devices.base import (
 )
 from petkit_local.events import codes
 from petkit_local.ha.categories import get_entities_for_device
+from petkit_local.ha.discern_nudge import nudge_now
 from petkit_local.ha.commands import (
     ALL_ACTIONS, DESTRUCTIVE_ACTIONS, Refused, device_actions, handle_ha_command,
 )
@@ -518,6 +519,8 @@ async def api_ai_settings(request: web.Request) -> web.Response:
     if "ai_enabled" in body:
         d.config["ai_enabled"] = bool(body["ai_enabled"])
         reg.save()
+        # Enforced in what `dev_discern_pic` serves: ask for it now (#174).
+        await nudge_now(d, request.app.get(BRIDGE), request.app.get(HUB))
     return web.json_response({"ok": True, "ai_enabled": bool(d.config.get("ai_enabled", True))})
 
 

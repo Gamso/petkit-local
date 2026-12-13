@@ -23,6 +23,7 @@ import os
 import re
 import statistics
 import time
+from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
@@ -338,7 +339,26 @@ class PetRegistry:
         self._store = store
         self._faces_dir = faces_dir
         self._settings: dict[str, Any] = settings if settings is not None else {}
+        self._on_change: Callable[[Iterable[int]], None] | None = None
         os.makedirs(faces_dir, exist_ok=True)
+
+    def set_change_listener(self, listener: Callable[[Iterable[int]], None] | None) -> None:
+        """Be told which devices' `dev_discern_pic` a write just changed.
+
+        Called with the device ids after a photo is added or removed, a pet
+        with photos is deleted, or its devices change. A pet with no photo is
+        in no device's list, so its writes call nothing. `main/` wires this to
+        `ha/discern_nudge.DiscernNudger.request` (issue #174).
+        """
+        self._on_change = listener
+
+    def _faces_changed_for(self, device_ids: Iterable[int]) -> None:
+        ids = set(device_ids)
+        if ids and self._on_change is not None:
+            try:
+                self._on_change(ids)
+            except Exception:  # noqa: BLE001 - telling a device must not fail the write
+                log.exception("Pet change listener failed for devices %s", sorted(ids))
 
     # --- CRUD ---------------------------------------------------------
 
@@ -353,11 +373,18 @@ class PetRegistry:
     async def update(self, pet_id: int, **fields: Any) -> dict | None:
         """Patch the named columns, returning the updated row or None if
         `pet_id` doesn't exist. Unknown keys are dropped by the store."""
-        if await self._store.get_pet(pet_id) is None:
+        before = await self._store.get_pet(pet_id)
+        if before is None:
             return None
         if fields:
             await self._store.upsert_pet(fields, pet_id=pet_id)
-        return await self._store.get_pet(pet_id)
+        after = await self._store.get_pet(pet_id)
+        if "device_ids_json" in fields and after is not None \
+                and await self._store.pet_faces(pet_id):
+            # Both sides: a device the pet left must forget it too.
+            self._faces_changed_for(set(_pet_device_ids(before))
+                                    ^ set(_pet_device_ids(after)))
+        return after
 
     async def edit(self, pet_id: int, *, reset_learned: bool = False,
                    **fields: Any) -> dict | None:
@@ -391,13 +418,16 @@ class PetRegistry:
         pet = await self._store.get_pet(pet_id)
         if pet is None:
             return False
-        for face in await self._store.pet_faces(pet_id):
+        faces = await self._store.pet_faces(pet_id)
+        for face in faces:
             if face.get("photo_path"):
                 try:
                     os.remove(face["photo_path"])
                 except OSError:
                     pass
         await self._store.delete_pet(pet_id)
+        if faces:
+            self._faces_changed_for(_pet_device_ids(pet))
         return True
 
     async def get(self, pet_id: int) -> dict | None:
@@ -516,6 +546,7 @@ class PetRegistry:
             await self._store.delete_pet_face(face_id)
             return None
         await self._store.update_pet_face_path(face_id, path)
+        await self._faces_changed_for_pet(pet_id)
         return await self._store.get_pet_face(face_id)
 
     async def delete_face(self, face_id: int) -> bool:
@@ -534,7 +565,13 @@ class PetRegistry:
             except OSError:
                 pass
         await self._store.delete_pet_face(face_id)
+        await self._faces_changed_for_pet(face.get("pet_id"))
         return True
+
+    async def _faces_changed_for_pet(self, pet_id: Any) -> None:
+        pet = await self._store.get_pet(pet_id) if pet_id is not None else None
+        if pet is not None:
+            self._faces_changed_for(_pet_device_ids(pet))
 
     # --- device-facing payloads ------------------------------------------
 
