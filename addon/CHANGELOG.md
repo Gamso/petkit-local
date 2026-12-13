@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.5.0 — 2026-12-13
 
 ### New
 
@@ -52,6 +52,12 @@
   feeder that had it, with a description saying it only acknowledges the
   food-low alert: a `?` beside it in the panel, and a new `description` field
   on every action of the app API (null for most).
+
+### Project
+
+- **cryptography 51.0.1 and SQLAlchemy 2.1.10** are now the minimum, and the
+  image is locked to them. cryptography 51's breaking changes (DSA, Fernet,
+  `*_into` methods) touch nothing the add-on uses.
 
 ## 2.4.0 — 2026-11-29
 
