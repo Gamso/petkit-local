@@ -1,30 +1,27 @@
 # PetKit Local
 
 > [!NOTE]
-> **This is a fork** of [junekiwi/petkit-local](https://github.com/junekiwi/petkit-local), itself a
-> fork of [alex-so-3/petkit-local](https://github.com/alex-so-3/petkit-local) made to run a Pura
-> Max (T4) and Fresh Element Solos (D4) locally. It publishes its own image,
-> `ghcr.io/gamso/petkit-local`, and the add-on repository URL below points here. What junekiwi's
-> fork changes on top of upstream 2.1.0:
+> **This is a fork** of [alex-so-3/petkit-local](https://github.com/alex-so-3/petkit-local),
+> continued from its 2.1.0 release (August 2026), which upstream has not released past. Versions
+> 2.1.1 to 2.2.x were June's fork (since deleted, its changes kept here); 2.3.0 onward are
+> published from here as `ghcr.io/gamso/petkit-local`, and the add-on repository URL below points
+> here.
 >
-> - **The T3, T4 and D4 run on HTTP out of the box, and on MQTT once patched.** Their firmware
->   builds its MQTT broker name from the product key and trusts only PetKit's own root, so no local
->   broker can serve them unflashed; unpatched they get a fixed key and need one DNS record. The
->   Patchers tab can swap that root for one this add-on holds and flash it over OTA — then the
->   device is handed a broker name every patched device shares, one more DNS record, and connects
->   over MQTT (see [DOCS](addon/DOCS.md#networking)).
-> - **A D4 is answered the way PetKit answers it**: flat MQTT credentials, and its settings
->   block (with `factor` and `lightRange`) at signup.
-> - **Upstream pull requests merged here**: flat credentials for T3/T4 (#42), Pura Air readings
->   from an HTTP parent (#28), a T4's visit count (#32), single-hopper feed schedules (#29), Food
->   Low on a full hopper (#27), working HA event entities (#26), W7H controls matching the app
->   (#39), feed times at the device's own UTC offset (#30), the schedule editor's weekdays and
->   time fields (#31), MQTT 5 refusals a T6 can read (#41), proxy mode learning settings (#40),
->   and the Fresh Element Gemini (D4S, adapted from #43).
+> On top of upstream 2.1.0, in short:
 >
-> Details and evidence are in the [changelog](addon/CHANGELOG.md); the full diff is
-> [upstream...fork](https://github.com/alex-so-3/petkit-local/compare/main...junekiwi:petkit-local:main).
-> Issues about these changes belong here, not upstream.
+> - **ESP32 devices (T3, T4, D4) run on HTTP out of the box, and on MQTT once patched**: the
+>   Patchers tab swaps their CA over OTA (see [DOCS](addon/DOCS.md#networking)).
+> - **An API for the [Android app](https://github.com/Gamso/petkit-local-android)**, with push
+>   notifications.
+> - **Bluetooth accessories through their parent**: CTW3 and W5 fountains and the Pura Air K3; a
+>   CTW3's drink history is synced by the phone.
+> - **Cameras**: live view and two-way talk, camera moves, and facial recognition with your own
+>   photos.
+> - **Upstream pull requests merged or adapted** (numbered as in alex-so-3's repository): #26,
+>   #27, #28, #29, #30, #31, #32, #39, #40, #41, #42, #43 and #60.
+>
+> Details and evidence are in the [changelog](addon/CHANGELOG.md). Issues about this fork belong
+> here, not upstream.
 
 PetKit's devices route everything through PetKit's servers: the app, the history, the notifications,
 and the video from inside your home. This is a stand-in for those servers that runs on your own
