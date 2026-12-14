@@ -144,8 +144,11 @@ def default_settings(device: Device) -> dict[str, Any]:
             # owner setting: what a schedule's `a` and a realtime `amount` are
             # measured against (`ha/commands.py::_feed`), so a block without
             # it leaves that to the firmware's guess. `lightRange` is the
-            # indicator light's window, the whole day.
-            base.update({"factor": 10, "lightRange": [0, 1440]})
+            # indicator light's window, the whole day. `feedSound` (off) is in
+            # the same block of a third capture (fw 1.267, 2026-12-13,
+            # upstream alex-so-3/petkit-local#68): a signup block missing it
+            # and `lightRange` reboot-looped that D4 every ~2 minutes.
+            base.update({"factor": 10, "lightRange": [0, 1440], "feedSound": 0})
         if device.is_camera:
             base.update({
                 "camera": 1, "microphone": 1, "night": 1,

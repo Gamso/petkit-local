@@ -14,6 +14,19 @@
   after each nudge. A burst of changes, such as a cloud import, sends one
   nudge per device. A device on HTTP still waits for its own request.
 
+### Fixed
+
+- **A Fresh Element Solo (D4) is no longer sent more meals than it can take**
+  (issue #187, from upstream alex-so-3/petkit-local#68). PetKit sends a D4
+  (fw 1.267) only the five soonest of today's and tomorrow's feeds, and one
+  served seven or eight reboot-looped every ~2 minutes until its schedule was
+  cleared. `dev_feed_get` and the schedule push now stop at five for a D4,
+  soonest first; the schedule itself is unchanged, and so is every other
+  model. Its signup settings also carry `feedSound` (off), as PetKit's do: a
+  block without it and `lightRange` reboot-looped that D4 too. The rest of
+  that pull request was already here: a single-hopper meal is sent as one
+  `a`, and `factor` is in the D4's settings. Not tested on a D4 here.
+
 ## 2.5.0 — 2026-12-13
 
 ### New

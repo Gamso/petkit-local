@@ -20,6 +20,10 @@ Everything below matches 21 real cloud responses captured from a D4SH on
 * ``nextTick`` is the countdown of the LAST ``latest`` entry — re-poll when
   the final listed feed has fired — and the constant 86340 when ``latest`` is
   empty (all five empty-schedule captures), i.e. try again in about a day.
+
+One model reads ``latest`` differently: a D4 (Fresh Element Solo, firmware
+1.267) is sent at most FIVE entries (``LATEST_LIMIT``), from a proxied cloud
+reply of 2026-12-13 (upstream alex-so-3/petkit-local#68).
 """
 from __future__ import annotations
 
@@ -35,6 +39,16 @@ from petkit_local.http.handlers._common import request_device
 #: constant 86340 (23h59m) in every such capture, never a computed value.
 _EMPTY_TICK = 86340
 _EMPTY_GROUP = {"re": "1,2,3,4,5,6,7", "it": [], "itemJsonString": "[]"}
+
+#: Most ``latest`` entries the real cloud sends a model, earliest first. A D4
+#: (firmware 1.267) with four meals a day was sent FIVE, captured through proxy
+#: mode on 2026-12-13: today's and tomorrow's occurrences in time order, cut off
+#: there, so one meal appeared twice and tomorrow's last not at all. Served
+#: seven or eight, the D4 reboot-looped every ~2 minutes until the schedule was
+#: cleared (upstream alex-so-3/petkit-local#68, confirmed on that hardware). No
+#: other model has a capture with more than one meal a day pending, so none is
+#: capped: a D4SH keeps every feed of today and tomorrow, as its 21 captures do.
+LATEST_LIMIT: dict[str, int] = {"d4": 5}
 
 #: ``itemJsonString`` serialization matching the cloud byte-for-byte: keys in
 #: alphabetical order (``a1``, ``a2``, ``id``, ``t``), no whitespace.
@@ -163,6 +177,17 @@ def _build_latest(feed: dict, now: float, recurring: bool = True) -> list[dict]:
     return result
 
 
+def _cap_latest(latest: list[dict], device_type: str | None) -> list[dict]:
+    """``latest`` cut to what this model is sent (``LATEST_LIMIT``).
+
+    ``_build_latest`` sorts by countdown, so the entries kept are the soonest,
+    and ``nextTick`` -- the last kept countdown -- re-polls before the first
+    feed that was cut off would have been due.
+    """
+    limit = LATEST_LIMIT.get((device_type or "").lower())
+    return latest if limit is None else latest[:limit]
+
+
 def _compute_next_tick(latest: list[dict]) -> int:
     """The cloud's rule, exact in all 21 captures: the LAST countdown, or the
     86340 constant when nothing is coming up."""
@@ -188,8 +213,9 @@ def feed_push(device, now: float | None = None) -> dict:
     if not isinstance(feed, dict):
         feed = {}
     active = device.feed_schedule_active
-    latest = _build_latest(feed, time.time() if now is None else now,
-                           recurring=active)
+    latest = _cap_latest(
+        _build_latest(feed, time.time() if now is None else now, recurring=active),
+        device.device_type)
     groups = feed.get("schedule") if active else []
     return {
         "schedule": [{"re": g.get("re", ""), "it": g.get("it", [])}
@@ -229,7 +255,8 @@ async def handle_feed_get(request: web.Request) -> web.Response:
     # deleted, and a one-off feed still fires (see `feed_push`).
     active = device.feed_schedule_active
     now = time.time()
-    latest = _build_latest(feed, now, recurring=active)
+    latest = _cap_latest(_build_latest(feed, now, recurring=active),
+                         device.device_type)
     next_tick = _compute_next_tick(latest)
 
     for group in feed.get("schedule", []):

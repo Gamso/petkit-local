@@ -10,9 +10,11 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from petkit_local.devices.registry import DeviceRegistry
 from petkit_local.http.handlers.feed import (
+    LATEST_LIMIT,
     _amount_fields,
     _build_latest,
     _compute_next_tick,
+    feed_push,
     migrate_minute_schedule,
 )
 from petkit_local.http.server import create_app
@@ -318,3 +320,54 @@ def test_seconds_schedule_without_stamp_is_left_alone():
     assert migrate_minute_schedule(feed) is False
     assert feed["schedule"][0]["it"][0]["t"] == 46560
     assert feed["v"] == 2
+
+
+# --- a D4 is sent at most five `latest` entries -------------------------------
+# Upstream alex-so-3/petkit-local#68: PetKit's reply to a D4 (fw 1.267) with
+# four meals a day held FIVE entries, soonest first, and nextTick the last of
+# them; served seven or eight, the D4 reboot-looped every ~2 minutes. Six meals
+# a day make today's and tomorrow's at least six, whatever the time of day.
+SIX_MEALS = [{"id": f"n_{t}", "t": t, "a": 10}
+             for t in (3600, 18000, 32400, 46800, 61200, 75600)]
+
+
+def _six_meal_app(device_type):
+    app, reg = _app(device_type)
+    reg.get(1).config["feed_schedule"] = {
+        "v": 2, "schedule": [{"re": "1,2,3,4,5,6,7", "it": list(SIX_MEALS)}]}
+    return app, reg
+
+
+async def _get_feed_as(client, device_type):
+    r = await client.get(
+        f"/6/{device_type}/dev_feed_get",
+        headers={"X-Device": f"id=1&nonce=x&timestamp=1&type={device_type}&sign=x"})
+    return (await r.json())["result"]
+
+
+async def test_d4_feed_get_sends_the_five_soonest_feeds():
+    app, _ = _six_meal_app("d4")
+    async with TestClient(TestServer(app)) as client:
+        res = await _get_feed_as(client, "d4")
+    latest = res["latest"]
+    assert len(latest) == LATEST_LIMIT["d4"] == 5
+    assert [e["t"] for e in latest] == sorted(e["t"] for e in latest)
+    assert res["nextTick"] == latest[-1]["t"]
+    # The schedule itself is whole: only the concrete occurrences are cut.
+    assert len(res["schedule"][0]["it"]) == 6
+    assert all(set(e) == {"id", "t", "a"} for e in latest)
+
+
+def test_d4_push_is_capped_like_its_feed_get():
+    _, reg = _six_meal_app("d4")
+    wire = feed_push(reg.get(1))
+    assert len(wire["latest"]) == 5
+    assert wire["nextTick"] == wire["latest"][-1]["t"]
+
+
+async def test_d4sh_latest_is_not_capped():
+    app, reg = _six_meal_app("d4sh")
+    async with TestClient(TestServer(app)) as client:
+        res = await _get_feed_as(client, "d4sh")
+    assert len(res["latest"]) > 5
+    assert len(feed_push(reg.get(1))["latest"]) > 5

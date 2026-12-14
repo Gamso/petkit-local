@@ -650,6 +650,9 @@ async def test_d4_signup_and_device_info_carry_the_cloud_settings_block():
         assert result["multiConfig"] is True
         assert result["settings"]["factor"] == 10
         assert result["settings"]["lightRange"] == [0, 1440]
+        # Without `feedSound` and `lightRange` a D4 reboot-looped at signup
+        # (upstream alex-so-3/petkit-local#68).
+        assert result["settings"]["feedSound"] == 0
         r = await client.post("/6/d4/dev_device_info",
                               data="id=400090690&sn=20241223G11497", headers=FORM)
         settings = (await r.json())["result"]["settings"]
