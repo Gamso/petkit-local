@@ -1,11 +1,13 @@
-"""HA `text` entities: raw schedule JSON, and do-not-disturb windows.
+"""HA `text` entities: schedules, and do-not-disturb windows.
 
 The value is the JSON the device fetches via dev_schedule_get / dev_feed_get.
 Editing it in HA writes to device.config[<key>], which those handlers serve.
 UX is intentionally basic (a JSON string) — it makes schedules editable
 end-to-end without a bespoke UI. Note HA's 255-character cap on a text entity
 (enforced in `ha/discovery.py`): a longer schedule has to be edited in the web
-panel instead.
+panel instead. A feeding plan dodges that cap: it is shown and typed as
+`07:00=10, 18:30=10` whenever it is one every-day group (`ha/compact_feed.py`),
+and as JSON otherwise.
 
 The do-not-disturb windows are the exception to "raw JSON": a `*MultiRange` is
 shown and typed as `HH:MM-HH:MM`, comma separated for several
@@ -22,7 +24,7 @@ LITTER_SCHEDULE_TEXT = [
 ]
 
 FEEDER_SCHEDULE_TEXT = [
-    EntityDef(component="text", key="feeding_schedule", name="Feeding Schedule (JSON)",
+    EntityDef(component="text", key="feeding_schedule", name="Feeding Schedule",
               value_path="feed_schedule", icon="mdi:calendar-clock",
               entity_category="config"),
 ]

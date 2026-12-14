@@ -37,6 +37,7 @@ from petkit_local.ha.discovery import (STATUS_TOPIC, EntityDef, build_discovery_
 from petkit_local.devices.state_parsers import apply_consumable_state
 from petkit_local.events.normalize import MQTT_ENVELOPE_KEYS, apply_feed_plan_state
 from petkit_local.ha.commands import LOCAL_DEFAULTS, ai_state, multi_config_texts
+from petkit_local.ha.compact_feed import feed_schedule_text
 from petkit_local.utils.const import DEVICE_NAMES
 from petkit_local.utils.jsonio import read_bytes
 
@@ -652,13 +653,15 @@ class HAPublisher:
         # had exactly one key and the defaults were no longer consulted.
         settings = {**defaults.default_settings(device),
                     **(device.config.get("settings") or {})}
-        # `schedule`/`feed_schedule` back the raw-JSON text entities.
+        # `schedule` backs the raw-JSON text entity; `feed_schedule` is compact
+        # when the plan allows (`ha/compact_feed.py`), as HA drops a state over
+        # 255 characters.
         enabled = device.enabled_capabilities()
         return {
             "state": state,
             "settings": settings,
             "schedule": json.dumps(device.config.get("schedule", [])),
-            "feed_schedule": json.dumps(device.config.get("feed_schedule", {})),
+            "feed_schedule": feed_schedule_text(device),
             "capabilities": {ct: (ct in enabled) for ct in Device.CAPABILITY_TYPES},
             "ai": ai_state(device),
             "local": {**LOCAL_DEFAULTS, **(device.config.get("local") or {})},

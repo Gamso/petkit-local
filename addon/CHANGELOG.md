@@ -13,6 +13,19 @@
   up to an hour. Verified on a D4SH (fw 916): the request followed 13-14 ms
   after each nudge. A burst of changes, such as a cloud import, sends one
   nudge per device. A device on HTTP still waits for its own request.
+- **Home Assistant's Feeding Schedule shows the real plan, however many
+  meals** (issue #188, from upstream alex-so-3/petkit-local#69). HA drops a
+  text state over 255 characters, and the plan as JSON passed that at about
+  four meals: HA kept showing an old plan, and saving it back overwrote the
+  real one. A plan that repeats every day is now shown and typed as
+  `07:00=10, 18:30=10` (single hopper, the amount in the device's own unit, as
+  the panel's editor shows it) or `07:00=1+0, 18:30=0+1` (Dual-Hopper, one
+  amount per hopper). A bare time is one meal of the default size, `none`
+  clears the meals, and the one-off feeds are kept. A plan with weekday groups
+  stays JSON, which is still accepted on save. An empty or malformed save is
+  refused instead of stored. The entity is now named **Feeding Schedule**, and
+  its entity id is unchanged. A schedule saved in the panel now reaches HA at
+  once, not at the device's next state report.
 
 ## 2.5.0 — 2026-12-13
 

@@ -11,7 +11,7 @@ from aiohttp import web
 from petkit_local.devices.base import Refused
 from petkit_local.ha import schedules
 from petkit_local.web.api._common import _deliver, _device_or_404, _json_body
-from petkit_local.web.appkeys import BRIDGE, HUB, REGISTRY
+from petkit_local.web.appkeys import BRIDGE, HA_PUBLISHER, HUB, REGISTRY
 
 
 async def api_save_schedule(request: web.Request) -> web.Response:
@@ -35,6 +35,11 @@ async def api_save_schedule(request: web.Request) -> web.Response:
     except Refused as exc:
         return web.json_response({"error": str(exc)}, status=400)
     reg.save()
+    ha_publisher = request.app.get(HA_PUBLISHER)
+    if ha_publisher is not None:
+        # Home Assistant's schedule entities show the change now, not at the
+        # device's next state report (upstream alex-so-3/petkit-local#69).
+        await ha_publisher.publish_state(d)
     return await _deliver(hub, bridge, d, suffix, envelope)
 
 
