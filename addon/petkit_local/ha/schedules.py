@@ -25,6 +25,7 @@ from petkit_local.ha.commands import (
     PROPERTY_SET_SUFFIX, Command, feed_schedule_command, make_mqtt_property_set,
     store_multi_range,
 )
+from petkit_local.ha.compact_feed import looks_like_json, parse_compact_feed
 from petkit_local.utils.coerce import to_int
 from petkit_local.utils.const import DEVICE_TYPES_FEEDER_DUAL
 
@@ -235,15 +236,21 @@ def save_schedule(device: Device, target: Any, raw: Any) -> Command:
 def check_raw_schedule_text(device: Device, config_key: str, text: str) -> None:
     """Refuse a raw-JSON schedule `text` write that `save_schedule` would refuse.
 
-    Home Assistant's `Cleaning/Feeding Schedule (JSON)` entities store what
-    they are sent; a caller that wants the editor's validation as well asks
-    this first. A key that is not a raw schedule passes.
+    Home Assistant's `Cleaning Schedule (JSON)` and `Feeding Schedule`
+    entities store what they are sent; a caller that wants the editor's
+    validation as well asks this first. A key that is not a raw schedule
+    passes. A feeding schedule may also be the compact `07:00=10` form
+    (`ha/compact_feed.py`), which the command itself validates.
 
     Raises:
-        Refused: not JSON, or not that schedule's shape.
+        Refused: not JSON (or compact), or not that schedule's shape.
     """
     target = RAW_SCHEDULE_TARGETS.get(config_key)
     if target is None:
+        return
+    if config_key == "feed_schedule" and not looks_like_json(text):
+        if parse_compact_feed(text, is_dual_hopper(device)) is None:
+            raise Refused("not a valid feeding schedule")
         return
     try:
         parsed = json.loads(text)

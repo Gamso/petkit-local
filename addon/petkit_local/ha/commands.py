@@ -30,6 +30,7 @@ from petkit_local.devices.base import Device, Refused, encode_multi_range
 from petkit_local.devices.defaults import multi_config_ranges
 from petkit_local.devices.state_parsers import record_consumable_reset
 from petkit_local.events import codes
+from petkit_local.ha.compact_feed import is_dual, looks_like_json, parse_compact_feed
 from petkit_local.ha.discovery import EntityDef
 from petkit_local.utils.coerce import to_bool, to_float, to_int
 from petkit_local.utils.const import DEVICE_TYPES_FEEDER_DUAL, DEVICE_TYPES_FEEDER_NEXT_GEN
@@ -361,6 +362,34 @@ LITTER_ACTIONS = {
     "resume": lambda device: _litter_ctrl("continue_action", 0),
     "reset": lambda device: _litter_end(0),
 }
+
+
+def _save_compact_feed(device: Device, entity: EntityDef, payload: str) -> Command:
+    """Store a ``07:00=10, 18:30=10`` save as the plan's meals, then push it.
+
+    Only ``schedule`` is replaced: the stored plan keeps its one-off feeds and
+    everything else (`ha/compact_feed.py`). A malformed or empty save is
+    refused rather than stored, so a blank field cannot wipe the plan.
+
+    Raises:
+        Refused: not a feeding schedule in either form.
+    """
+    dual = is_dual(device)
+    groups = parse_compact_feed(payload, dual)
+    if groups is None:
+        example = "07:00=1+0, 18:30=0+1" if dual else "07:00=10, 18:30=10"
+        raise Refused(f"{entity.name} must be HH:MM=amount pairs, comma separated "
+                      f"(e.g. {example}), none for no meals, or JSON")
+    for group in groups:
+        group["itemJsonString"] = json.dumps(group["it"], separators=(",", ":"),
+                                             sort_keys=True)
+    stored = device.config.get("feed_schedule")
+    plan = dict(stored) if isinstance(stored, dict) else {}
+    plan["schedule"] = groups
+    plan["v"] = 2
+    device.config["feed_schedule"] = plan
+    log.info("Set config[feed_schedule] for device %d (compact)", device.petkit_id)
+    return feed_schedule_command(device)
 
 
 def feed_schedule_command(device: Device) -> Command:
@@ -1018,6 +1047,8 @@ def handle_ha_command(device: Device, entity: EntityDef, payload: str) -> Comman
         key = entity.value_path
         if not key:
             return None
+        if key == "feed_schedule" and not looks_like_json(payload):
+            return _save_compact_feed(device, entity, payload)
         try:
             parsed = json.loads(payload)
         except (json.JSONDecodeError, TypeError):
