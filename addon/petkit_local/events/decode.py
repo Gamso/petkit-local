@@ -655,7 +655,7 @@ def event_label(event_type: str | None,
     code = codes.lookup(raw_type, device_type)
     if code is None:
         base = f"Event {raw_type}" if raw_type else "Event"
-        return _with_cause(base, content, device_type)
+        return _with_cause(base, content)
 
     label = code.label
     result = to_int((content or {}).get("result"), None)
@@ -688,7 +688,12 @@ def event_label(event_type: str | None,
                             "mode {n}")
             label = f"{mode} - {code.label.lower()}"
 
-    return _with_cause(_capitalise(label), content, device_type)
+    # Only an error event reads its flag from the family's `err{}` table. On a
+    # completion the outcome already says what happened: a W7H deep clean that
+    # aborts LATCHES `cycM`, so "aborted (water not hot enough)" also carrying
+    # "circulation pump fault" would name the consequence as a second cause.
+    flag_family = device_type if code.kind == codes.KIND_ERROR else None
+    return _with_cause(_capitalise(label), content, flag_family)
 
 
 def _directional_noun(code: codes.EventCode,
@@ -718,10 +723,12 @@ def _with_cause(label: str, content: dict[str, Any] | None,
     values stay in the Debug table, where they read as data rather than as a
     diagnosis.
 
-    Recognised means either the litter box's own `err` words (`ERR_TEXT`) or a
-    flag of this device family's `err{}` table (`codes.error_flag_label`): a
-    D4SH's `error_start` carries `{"err": "blk_d"}`, the same flag its state
-    report names, and read "Error" with the fault dropped (issue #193).
+    Recognised means either the litter box's own `err` words (`ERR_TEXT`) or,
+    given `device_type`, a flag of that family's `err{}` table
+    (`codes.error_flag_label`): a D4SH's `error_start` carries
+    `{"err": "blk_d"}`, the same flag its state report names, and read "Error"
+    with the fault dropped (issue #193). `event_label` passes the family for
+    error events only.
     """
     raw = (content or {}).get("err")
     cause, grade = decode_err(raw)

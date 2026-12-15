@@ -358,3 +358,11 @@ def test_an_unknown_flag_stays_out_of_the_label(device_type, err):
 def test_the_litter_boxs_own_causes_are_unchanged():
     assert decode.event_label("error_over", {"err": "hallB"}, "t5") == \
         "Error cleared - hall sensor (B)"
+
+
+def test_a_completion_does_not_name_a_family_flag():
+    """A W7H deep clean aborts and LATCHES cycM: its outcome already says why,
+    so the latched flag is not added as a second cause."""
+    label = decode.event_label("disinfect_over",
+                               {"start_reason": 2, "result": 16, "err": "cycM"}, "w7h")
+    assert label == "Manual deep cleaning aborted (water not hot enough)"
