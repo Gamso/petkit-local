@@ -14,6 +14,16 @@
   after each nudge. A burst of changes, such as a cloud import, sends one
   nudge per device. A device on HTTP still waits for its own request.
 
+### Fixed
+
+- **A feeder's day of totals starts at 0 even when nothing was dispensed**
+  (issue #191). Times Dispensed, Total Dispensed and the per-hopper amounts
+  began a new day only when a meal put food out. A day whose every meal was
+  held back by surplus control, or by a paused plan or a jam, went on showing
+  the previous day's figures. They now restart at the device's own midnight
+  (the time zone it is served), in Home Assistant and in the app alike. A
+  device whose clock is already past that midnight is not rolled back.
+
 ## 2.5.0 — 2026-12-13
 
 ### New

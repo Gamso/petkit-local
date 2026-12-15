@@ -245,3 +245,89 @@ def test_every_per_hopper_sensor_reads_a_field_something_here_writes():
         assert leaf in dev.state["feedState"], entity.key
         # Portions, not grams: `a1`/`a2` count portions on this hardware.
         assert entity.unit == "portions"
+
+
+# --- a day with nothing dispensed still starts at 0 (issue #191) -------------
+# A D4SH whose every meal of 2026-12-15 was held back by surplus control kept
+# showing the 14th's totals: only a feed that put food out started a new day.
+
+def _paris(dev):
+    dev.config["timezone"] = 1.0  # the manual override: a fixed UTC+1
+    return dev
+
+
+#: 2026-12-15 12:00 in Paris (UTC+1), and 2026-12-14 23:30 there.
+NOON_15TH = 1797332400
+LATE_14TH = NOON_15TH - 12.5 * 3600
+
+
+def test_a_new_day_with_no_dispense_starts_the_totals_at_zero():
+    dev = _paris(_feeder("d4sh"))
+    _feed(dev, day=20261214, id="s_20261214_43200", real_amount1=2, real_amount2=2)
+    _feed(dev, day=20261214, id="s_20261214_61200", real_amount1=2, real_amount2=2)
+    assert dev.state["feedState"]["times"] == 2
+
+    normalize.roll_feed_state_day(dev, now=LATE_14TH)
+    assert dev.state["feedState"]["times"] == 2  # still the 14th there
+
+    normalize.apply_feed_plan_state(dev, now=NOON_15TH)
+    normalize.roll_feed_state_day(dev, now=NOON_15TH)
+    totals = dev.state["feedState"]
+    assert totals["day"] == 20261215
+    assert totals["times"] == 0 and totals["realAmountTotal"] == 0
+    assert all(totals[b] == 0 for b in BUCKETS)
+    assert "planAmountTotal1" in totals  # the plan is kept
+
+
+def test_a_skipped_meal_after_the_rollover_does_not_count():
+    dev = _paris(_feeder("d4sh"))
+    _feed(dev, day=20261214, real_amount1=2, real_amount2=2)
+    normalize.roll_feed_state_day(dev, now=NOON_15TH)
+    _feed(dev, day=20261215, real_amount1=0, real_amount2=0, result=8, err_code=10)
+    assert dev.state["feedState"]["times"] == 0
+    _feed(dev, day=20261215, real_amount1=1, real_amount2=0)
+    assert dev.state["feedState"]["times"] == 1
+    assert dev.state["feedState"]["day"] == 20261215
+
+
+def test_the_devices_own_later_day_is_never_rolled_back():
+    dev = _paris(_feeder("d4sh"))
+    _feed(dev, day=20261216, real_amount1=1, real_amount2=0)
+    normalize.roll_feed_state_day(dev, now=NOON_15TH)
+    assert dev.state["feedState"]["day"] == 20261216
+    assert dev.state["feedState"]["times"] == 1
+
+
+def test_undated_or_absent_totals_are_left_alone():
+    dev = _paris(_feeder("d4"))
+    normalize.roll_feed_state_day(dev, now=NOON_15TH)
+    assert "feedState" not in dev.state
+    dev.state["feedState"] = {"times": 3}
+    normalize.roll_feed_state_day(dev, now=NOON_15TH)
+    assert dev.state["feedState"] == {"times": 3}
+
+
+def test_a_single_hopper_feeder_rolls_without_hopper_buckets():
+    dev = _paris(_feeder("d4h"))
+    _feed(dev, day=20261214, real_amount=20)
+    normalize.roll_feed_state_day(dev, now=NOON_15TH)
+    assert dev.state["feedState"] == {"day": 20261215, "times": 0, "realAmountTotal": 0}
+
+
+def test_the_ha_state_and_the_app_both_roll():
+    from petkit_local.ha.publisher import HAPublisher
+    from petkit_local.ha.state_doc import entity_state_doc
+
+    for build in (lambda d: HAPublisher._build_state(_bare_publisher(), d),
+                  entity_state_doc):
+        dev = _paris(_feeder("d4sh"))
+        _feed(dev, day=20200101, real_amount1=2, real_amount2=2)
+        assert build(dev)["state"]["feedState"]["times"] == 0
+
+
+def _bare_publisher():
+    from petkit_local.ha.publisher import HAPublisher
+
+    pub = HAPublisher.__new__(HAPublisher)
+    pub.go2rtc = None
+    return pub

@@ -12,7 +12,7 @@ from typing import Any
 
 from petkit_local.devices.base import Device
 from petkit_local.devices.state_parsers import apply_consumable_state
-from petkit_local.events.normalize import apply_feed_plan_state
+from petkit_local.events.normalize import apply_feed_plan_state, roll_feed_state_day
 from petkit_local.ha.commands import LOCAL_DEFAULTS, ai_state, multi_config_texts
 
 
@@ -24,6 +24,7 @@ def entity_state_doc(d: Device) -> dict[str, Any]:
     has no device input to trigger it.
     """
     apply_consumable_state(d)
+    roll_feed_state_day(d)
     apply_feed_plan_state(d)
     settings = d.config.get("settings") or {}
     enabled = d.enabled_capabilities()

@@ -728,6 +728,40 @@ def _feed_origin(content: dict) -> str | None:
     return None
 
 
+def roll_feed_state_day(device: Device, now: float | None = None) -> None:
+    """Start a new day of dispensed totals once the device's day has ended.
+
+    `_accumulate_feed_totals` starts a day only when a feed that put food out
+    arrives dated a new day. A day with none -- every meal held back by surplus
+    control, the plan paused, a jam -- never reached it, so Times Dispensed,
+    Total Dispensed and the per-hopper buckets went on showing the last day
+    that had one (issue #191, a D4SH whose every meal was skipped).
+
+    "Today" is the DEVICE's local date, as `content.day` is: the offset it is
+    served (`Device.timezone_offset`), not the server's clock, so the two
+    rollovers agree. Totals dated today or LATER are left alone -- a device
+    whose clock runs ahead of that offset must not have its own day zeroed --
+    and so are totals with no day, which no feed has dated yet. The plan
+    totals are kept: `apply_feed_plan_state` recomputes them anyway.
+    """
+    totals = device.state.get("feedState")
+    if not isinstance(totals, dict):
+        return
+    dated = to_int(totals.get("day"), None)
+    if dated is None:
+        return
+    moment = (time.time() if now is None else now) + device.timezone_offset * 3600
+    today = int(time.strftime("%Y%m%d", time.gmtime(moment)))
+    if dated >= today:
+        return
+    had_buckets = any(name in totals for name in _HOPPER_BUCKET_FIELDS)
+    plan = {k: v for k, v in totals.items() if k.startswith("planAmountTotal")}
+    totals.clear()
+    totals.update({"day": today, "times": 0, "realAmountTotal": 0, **plan})
+    if had_buckets:
+        totals.update(dict.fromkeys(_HOPPER_BUCKET_FIELDS, 0))
+
+
 def apply_feed_plan_state(device: Device, now: float | None = None) -> None:
     """Keep "what today's schedule intends" current for a dual-hopper feeder.
 
