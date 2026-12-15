@@ -326,3 +326,43 @@ def test_a_meal_that_put_out_nothing_is_still_a_skip():
 def test_a_cleaning_result_still_uses_the_cleaning_table():
     fields = decode.decode_content("clean_over", {"result": 1}, "t5")
     assert _field(fields, "result").text == "terminated"
+
+
+# --- a device-family err{} flag names the error (issue #193) ----------------
+# A D4SH (fw 916) sent `error_start` and `error_over` with `{"err": "blk_d"}`
+# around a skipped meal, 2026-12-15; both read a bare "Error"/"Error cleared".
+
+def test_a_feeder_error_names_its_flag():
+    content = {"start_time": 1797332404, "err": "blk_d"}
+    assert decode.event_label("error_start", content, "d4sh") == "Error - dispensing blocked"
+    assert decode.event_label("error_over", content, "d4sh") == \
+        "Error cleared - dispensing blocked"
+
+
+def test_a_fountain_error_names_its_flag():
+    assert decode.event_label("error_start", {"err": "mcu"}, "w7h") == \
+        "Error - MCU communication fault"
+
+
+@pytest.mark.parametrize("device_type, err", [
+    ("d4sh", "nonsense"),   # not in the family's table
+    ("t5", "blk_d"),        # another family's flag
+    (None, "blk_d"),        # no family to read it in
+    ("d4sh", ""),           # "no error"
+    ("d4sh", 256),          # an integer stays out, as before
+])
+def test_an_unknown_flag_stays_out_of_the_label(device_type, err):
+    assert decode.event_label("error_start", {"err": err}, device_type) == "Error"
+
+
+def test_the_litter_boxs_own_causes_are_unchanged():
+    assert decode.event_label("error_over", {"err": "hallB"}, "t5") == \
+        "Error cleared - hall sensor (B)"
+
+
+def test_a_completion_does_not_name_a_family_flag():
+    """A W7H deep clean aborts and LATCHES cycM: its outcome already says why,
+    so the latched flag is not added as a second cause."""
+    label = decode.event_label("disinfect_over",
+                               {"start_reason": 2, "result": 16, "err": "cycM"}, "w7h")
+    assert label == "Manual deep cleaning aborted (water not hot enough)"
