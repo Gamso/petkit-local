@@ -35,7 +35,8 @@ from petkit_local.ha.entities.pet import PET_SENSORS
 from petkit_local.ha.discovery import (STATUS_TOPIC, EntityDef, build_discovery_payload,
                                        discovery_topic)
 from petkit_local.devices.state_parsers import apply_consumable_state
-from petkit_local.events.normalize import MQTT_ENVELOPE_KEYS, apply_feed_plan_state
+from petkit_local.events.normalize import (MQTT_ENVELOPE_KEYS, apply_feed_plan_state,
+                                           roll_feed_state_day)
 from petkit_local.ha.commands import LOCAL_DEFAULTS, ai_state, multi_config_texts
 from petkit_local.ha.compact_feed import feed_schedule_text
 from petkit_local.utils.const import DEVICE_NAMES
@@ -628,7 +629,9 @@ class HAPublisher:
         """
         apply_consumable_state(device)
         # Today's planned portions, for the same reason: they follow the
-        # weekday and the stored schedule, and no report announces either.
+        # weekday and the stored schedule, and no report announces either. The
+        # day's dispensed totals likewise start again at the device's midnight.
+        roll_feed_state_day(device)
         apply_feed_plan_state(device)
         state = device.state or {}
         # Derived here for the same reason the consumable countdown is: it
