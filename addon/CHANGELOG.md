@@ -14,6 +14,17 @@
   after each nudge. A burst of changes, such as a cloud import, sends one
   nudge per device. A device on HTTP still waits for its own request.
 
+### Fixed
+
+- **An error now says which fault it was** (issue #193). A D4SH's
+  `error_start` carrying `{"err": "blk_d"}` read just **Error** in the panel,
+  the app and its notifications, though the fault is named in the feeder's
+  own error table. It now reads **Error - dispensing blocked**, and its end
+  **Error cleared - dispensing blocked**. The same goes for every flag of a
+  feeder's or a W7H's error table. A flag that table does not name stays out
+  of the label, as before. Past events are relabelled too, since labels are
+  worked out when they are read.
+
 ## 2.5.0 — 2026-12-13
 
 ### New

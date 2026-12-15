@@ -655,7 +655,7 @@ def event_label(event_type: str | None,
     code = codes.lookup(raw_type, device_type)
     if code is None:
         base = f"Event {raw_type}" if raw_type else "Event"
-        return _with_cause(base, content)
+        return _with_cause(base, content, device_type)
 
     label = code.label
     result = to_int((content or {}).get("result"), None)
@@ -688,7 +688,7 @@ def event_label(event_type: str | None,
                             "mode {n}")
             label = f"{mode} - {code.label.lower()}"
 
-    return _with_cause(_capitalise(label), content)
+    return _with_cause(_capitalise(label), content, device_type)
 
 
 def _directional_noun(code: codes.EventCode,
@@ -707,7 +707,8 @@ def _directional_noun(code: codes.EventCode,
     return when_present if state.get(key) is not None else when_absent
 
 
-def _with_cause(label: str, content: dict[str, Any] | None) -> str:
+def _with_cause(label: str, content: dict[str, Any] | None,
+                device_type: str | None = None) -> str:
     """Append the device-named failure cause, when there is one we can name.
 
     Only a RECOGNISED cause reaches the label. An integer `err` decodes to
@@ -716,8 +717,22 @@ def _with_cause(label: str, content: dict[str, Any] | None) -> str:
     mechanism step while asserting a meaning we have no evidence for. Those
     values stay in the Debug table, where they read as data rather than as a
     diagnosis.
+
+    Recognised means either the litter box's own `err` words (`ERR_TEXT`) or a
+    flag of this device family's `err{}` table (`codes.error_flag_label`): a
+    D4SH's `error_start` carries `{"err": "blk_d"}`, the same flag its state
+    report names, and read "Error" with the fault dropped (issue #193).
     """
-    cause, grade = decode_err((content or {}).get("err"))
+    raw = (content or {}).get("err")
+    cause, grade = decode_err(raw)
+    if cause and grade == UNKNOWN and isinstance(raw, str):
+        flag = raw.strip()
+        named = codes.error_flag_label(flag, device_type)
+        if named != flag:
+            # Mid-sentence, so lower case -- but not an acronym ("MCU").
+            acronym = named[1:2].isupper()
+            cause = named if acronym else named[:1].lower() + named[1:]
+            grade = codes.CONFIRMED
     if cause and grade != UNKNOWN:
         return _capitalise(f"{label} - {cause}")
     return _capitalise(label)
