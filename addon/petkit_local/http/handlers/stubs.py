@@ -26,7 +26,7 @@ from aiohttp import web
 
 from petkit_local.devices import payloads
 from petkit_local.devices.base import Device
-from petkit_local.events import codes
+from petkit_local.events import codes, cycles
 from petkit_local.events.ingest import (
     apply_derived_state, apply_state_snapshot, entity_for_event, from_event_report,
     parse_event_report_form,
@@ -228,6 +228,8 @@ async def handle_event_report(request: web.Request) -> web.Response:
     if is_new:
         apply_derived_state(device, row["event_type"], content or {},
                             event_time=form.get("timestamp"))
+    cycles.observe(device, row["event_type"], content or {}, state or {},
+                   event_id=row["related_event"], is_new=is_new)
     registry.mark_dirty()
 
     hub = request.app.get(EVENT_HUB)

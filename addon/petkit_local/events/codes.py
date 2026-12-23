@@ -870,7 +870,8 @@ MQTT_EVENT_TOPICS: dict[str, EventCode] = {
         done_word="reset", families=LITTER),
     "smooth_over": EventCode(
         kind=KIND_CLEANING, label="Leveling done", grade=CONFIRMED,
-        role=ROLE_DONE, done_word="leveling", families=LITTER_NEXT_GEN),
+        role=ROLE_DONE, done_word="leveling",
+        families=LITTER_NEXT_GEN | {"t4"}),
     "correct_over": EventCode(
         kind=KIND_CLEANING, label="Litter correction done", grade=UNVERIFIED,
         role=ROLE_DONE, done_word="litter correction", families=LITTER_NEXT_GEN),
@@ -940,7 +941,7 @@ MQTT_EVENT_TOPICS: dict[str, EventCode] = {
     # -- motor stop (litter)
     "stop_start": EventCode(
         kind=KIND_CLEANING, label="Motor stop requested", grade=CONFIRMED,
-        detail=True, role=ROLE_STOP, families=LITTER_NEXT_GEN),
+        detail=True, role=ROLE_STOP, families=LITTER_NEXT_GEN | {"t4"}),
     "stop_suspend": EventCode(
         kind=KIND_CLEANING, label="Motor stop paused", grade=CONFIRMED,
         detail=True, role=ROLE_STOP, families=LITTER_NEXT_GEN),
@@ -1665,20 +1666,132 @@ FOUNTAIN_W7H_DISINFECT_RESULTS: dict[int, str] = {
     16: "aborted (water not hot enough)",
 }
 
+PHASE_ACTIVE = "active"
+PHASE_PAUSED = "paused"
+PHASE_RESETTING = "resetting"
+
 #: workProcess is two digits: the tens digit is the phase, the units digit a
 #: detail (22 means paused with a safeWarn reason).
+#:
+#: Read off a Pura Max 2 (T4 fw 1.652, MQTT, 2026-12-23, issue #197), beside the
+#: event each came with: 10 `work_start`, 11 and 14 `work_continue`, 21 and 22
+#: `work_suspend`, 31 `stop_start` on the way out of maintenance.
 WORK_PROCESS_PHASE: dict[int, str] = {
-    1: "active",
-    2: "paused",
-    3: "resetting",
-    4: "paused",
+    1: PHASE_ACTIVE,
+    2: PHASE_PAUSED,
+    3: PHASE_RESETTING,
+    4: PHASE_PAUSED,
 }
 
+#: Two more values came from that T4 with workProcess 22, and are left out
+#: because nothing says what they mean: 32768, for 5 s in the middle of a dump,
+#: and 524288, entering maintenance while a `hallB` error was active.
 SAFE_WARN: dict[int, str] = {
     0: "pet approaching",
     1: "pet entered",
     3: "cover opened",
 }
+
+#: `SAFE_WARN` as the app API's `pause_reason`. Spelled out rather than derived
+#: from the labels: released apps match on these, and a label may be reworded.
+SAFE_WARN_KEYS: dict[int, str] = {
+    0: "pet_approaching",
+    1: "pet_entered",
+    3: "cover_opened",
+}
+
+
+def work_process_phase(process: int | None) -> str | None:
+    """The phase a `workProcess` is in, None for a value that names none."""
+    return WORK_PROCESS_PHASE.get(process // 10) if process is not None else None
+
+
+def pause_reason(process: int | None, warning: int | None) -> str | None:
+    """The `SAFE_WARN_KEYS` key of a pause, None when it has none we know.
+
+    Only a workProcess ending in 2 carries a reason: `SAFE_WARN` has a 0, and
+    a box paused for another cause must not read "pet approaching" from one.
+    """
+    if process is None or warning is None or process % 10 != 2:
+        return None
+    return SAFE_WARN_KEYS.get(warning)
+
+
+# --- NS5, followed over time: a litter box's cycle (`events/cycles.py`) ------
+
+MAINTENANCE_MODE = 9
+
+#: The modes that are a cycle of the mechanism, with an end to wait for. Not 6,
+#: 7 and 8: two are the reset of a counter, over as it starts (and 8 is a
+#: conflict, see `LITTER_START_ACTIONS`), and 7 is a light, which runs beside a
+#: cycle and whose end a T4 never reports.
+LITTER_CYCLE_MODES = frozenset({0, 1, 2, 3, 4, 5, MAINTENANCE_MODE})
+
+
+def litter_cycle_modes(device_type: str | None) -> frozenset[int]:
+    """`LITTER_CYCLE_MODES` for a model: on a T4, 6 is its litter calibration."""
+    if (device_type or "").lower() == "t4":
+        return LITTER_CYCLE_MODES | {T4_LITTER_CALIBRATION_MODE}
+    return LITTER_CYCLE_MODES
+
+
+#: The modes a completion can close, by its `done_word`. `reset` closes two:
+#: leaving maintenance ends in a `reset_over` too (HTTP code 7 on a T5).
+LITTER_CYCLE_DONE: dict[str, frozenset[int]] = {
+    "cleaning": frozenset({0}),
+    "litter empty": frozenset({1}),
+    "deodorizing": frozenset({2}),
+    "reset": frozenset({3, MAINTENANCE_MODE}),
+    "leveling": frozenset({4}),
+    "levelling": frozenset({4}),
+    "litter correction": frozenset({5}),
+    "litter calibration": frozenset({T4_LITTER_CALIBRATION_MODE}),
+}
+
+#: The phase each step event means by itself, for a message that carries no
+#: workProcess. HTTP 4 and 13 are not here: which of them is the pause and which
+#: the resume is not known, and the state sent with them says it anyway.
+LITTER_STEP_PHASE: dict[str, str] = {
+    "work_suspend": PHASE_PAUSED,
+    "work_continue": PHASE_ACTIVE,
+    "stop_start": PHASE_RESETTING, "14": PHASE_RESETTING,
+    "stop_suspend": PHASE_PAUSED, "15": PHASE_PAUSED,
+    "stop_continue": PHASE_RESETTING, "16": PHASE_RESETTING,
+}
+
+CYCLE_COMPLETED = "completed"
+CYCLE_CANCELED = "canceled"
+CYCLE_FAILED = "failed"
+CYCLE_UNKNOWN = "unknown"
+
+#: `result` of a cleaning, emptying, leveling or deodorizing completion, as the
+#: app API's four outcomes. `decode.RESULT` words the same values for people:
+#: 1 "terminated" is a cycle ended early without a fault, so canceled here, and
+#: 4 one the full waste bin stopped, so failed.
+_CYCLE_RESULTS: dict[int, str] = {
+    0: CYCLE_COMPLETED,
+    1: CYCLE_CANCELED,
+    2: CYCLE_FAILED,
+    3: CYCLE_CANCELED,
+    4: CYCLE_FAILED,
+}
+
+#: The same for a `reset_over`, whose `result` is another vocabulary. 5 closed
+#: both maintenance sessions seen (a T5 over HTTP, a T4 over MQTT), each left
+#: normally: inferred. The 2 a T6 sent is not placed, so it reads as unknown.
+_RESET_RESULTS: dict[int, str] = {0: CYCLE_COMPLETED, 5: CYCLE_COMPLETED}
+
+
+def litter_cycle_result(mode: int, result: object, device_type: str | None = None) -> str:
+    """How a cycle of `mode` ended, from its completion's own `result`."""
+    value = to_int(result, None)
+    if value is None:
+        return CYCLE_UNKNOWN
+    if mode in LITTER_CYCLE_DONE["reset"]:
+        return _RESET_RESULTS.get(value, CYCLE_UNKNOWN)
+    if mode == T4_LITTER_CALIBRATION_MODE and (device_type or "").lower() == "t4":
+        return CYCLE_COMPLETED if value in T4_LITTER_CALIBRATION_RESULTS else CYCLE_UNKNOWN
+    return _CYCLE_RESULTS.get(value, CYCLE_UNKNOWN)
 
 
 # --- NS6: feeder dispensing sub-fields -------------------------------------

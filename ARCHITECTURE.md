@@ -54,6 +54,7 @@ petkit_local/
 │                  entities/ one module per component
 ├── events/        codes.py THE protocol tables · decode.py renders values for humans
 │                  normalize.py transport -> row · sessions.py rows -> visits
+│                  cycles.py a litter box's running cycle, for the app
 │                  store.py SQLAlchemy async · models.py · migrations.py
 ├── media/         pipeline.py decrypt -> remux -> path -> row · stitch.py joins ~4s chunks
 │                  serving.py what a media path resolves to, thumbnails, role -> slot

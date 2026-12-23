@@ -27,6 +27,7 @@ from petkit_local.devices import addresses
 from petkit_local.devices.state_parsers import (
     apply_consumable_state, normalize_property_params, parse_state_report, reported_ip,
 )
+from petkit_local.events import cycles
 from petkit_local.http.appkeys import CONFIG, DEVICE_TYPE, EVENT_HUB, ON_STATE_REPORT, REGISTRY
 from petkit_local.http.handlers._common import device_id, request_device
 from petkit_local.utils.capture import capture_record
@@ -166,6 +167,7 @@ async def handle_state_report(request: web.Request) -> web.Response:
         if not device.state.get("ip") and request.remote:
             device.state["ip"] = request.remote
         apply_consumable_state(device)
+        cycles.observe(device, "", {}, body)
         device.last_state_report = time.time()
         device.online = True
         log.info("State report from %s (id=%d): %d state keys", device.device_type, device.petkit_id, len(device.state))

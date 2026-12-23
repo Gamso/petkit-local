@@ -14,6 +14,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from petkit_local.events import cycles
 from petkit_local.utils.const import (
     AI_GENERATIONS,
     DEVICE_TYPES_AI,
@@ -223,7 +224,8 @@ class Device:
     """One registered PetKit device: its identity, credentials and live state.
 
     Created on `dev_signup` and persisted to `devices.json` by `DeviceRegistry`.
-    Only identity, credentials and `config` survive a restart (`to_dict`);
+    Only identity, credentials, `config` and a litter box's cycle survive a
+    restart (`to_dict`);
     `state`, `command_queue` and the liveness timestamps are rebuilt from the
     device's next contact, so nothing transient may become the only copy of
     something we cannot re-derive.
@@ -266,6 +268,12 @@ class Device:
     #: does not heartbeat over HTTP again until it reboots: a restart that lost
     #: this would fall back to a guessed shape. Empty until the first heartbeat.
     heartbeat_request: dict[str, Any] = field(default_factory=dict)
+
+    #: The cycle a litter box is running, how its last one ended, and how long
+    #: each mode takes: owned by `events/cycles.py`, empty for anything else.
+    #: Persisted, because only the event that started a cycle says when, and a
+    #: maintenance outlives many a restart.
+    litter_cycle: dict[str, Any] = field(default_factory=dict)
 
     state: dict[str, Any] = field(default_factory=dict)
     config: dict[str, Any] = field(default_factory=dict)
@@ -660,6 +668,7 @@ class Device:
             # for the same reason as `wire_type`: the device on MQTT will not
             # send it again before it reboots.
             "heartbeat_request": self.heartbeat_request,
+            "litter_cycle": self.litter_cycle,
             "config": self.config,
             "created_at": self.created_at,
             # The one piece of live state that does survive, as a HINT rather
@@ -699,6 +708,7 @@ class Device:
         d.api_secret = data.get("api_secret", d.api_secret)
         heartbeat = data.get("heartbeat_request")
         d.heartbeat_request = heartbeat if isinstance(heartbeat, dict) else {}
+        d.litter_cycle = cycles.restored(data.get("litter_cycle"))
         d.config = data.get("config", {})
         d.created_at = data.get("created_at", d.created_at)
         last_ip = str(data.get("last_ip") or "")
