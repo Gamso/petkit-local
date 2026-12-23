@@ -1932,6 +1932,29 @@ def error_flag_label(flag: str, device_type: str | None = None) -> str:
     return flag
 
 
+#: The one `err` flag that is no fault: the waste bin is full. It has its own
+#: state key (`boxFull`), entity and notification, so it is kept out of
+#: `errorMsg` and of the fault notifications, whichever way it arrives.
+ERR_BIN_FULL = "full"
+
+
+def error_flag_names(err: object) -> list[str]:
+    """The flag names an `err` value raises, in the device's order.
+
+    The field arrives in more than one shape: a bit object (a state report or a
+    property post), one flag name or several joined by commas (an
+    `error_start`), or a list of them. Names come back as the device spells
+    them; `error_flag_label` translates one.
+    """
+    if isinstance(err, dict):
+        return [str(k) for k, v in err.items() if v]
+    if isinstance(err, (list, tuple)):
+        return [str(v) for v in err if v]
+    if err is None:
+        return []
+    return [part.strip() for part in str(err).split(",") if part.strip()]
+
+
 # --- NS8: BLE accessory opcodes -------------------------------------------
 # The `cmd` of a frame between a fountain and the parent relaying it: the MQTT
 # `cmd` beside `thing/service/ble`'s data and `ble_response`'s payload, and the

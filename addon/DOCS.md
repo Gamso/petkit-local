@@ -713,8 +713,8 @@ on each notification is POSTed there.
   pushes at once. An endpoint that answers "gone" (HTTP 404 or 410) three times
   in a row is dropped; the app registers again when it next opens.
 - **What is sent is not a sentence but a few keys** — the kind, the device id,
-  the pet id, an event code and the time, e.g.
-  `{"v":1,"kind":"toilet","device_id":100,"pet_id":2,"code":"10","ts":1763150000}`
+  the pet id, an event code, a fault's short name and the time, e.g.
+  `{"v":1,"kind":"toilet","device_id":100,"pet_id":2,"code":"10","faults":[],"ts":1763150000}`
   — so the app writes the notification itself, in the phone's language. No
   name, no text, no token, no link.
 - **With ntfy as the distributor**, the endpoint is on your ntfy server, and

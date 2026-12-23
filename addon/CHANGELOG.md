@@ -42,6 +42,20 @@
 
 ### Fixed
 
+- **A full waste bin is no longer announced as a fault.** A Pura Max 2 (fw
+  1.652) that finishes emptying into a full bin sends `error_start
+  {"err": "full"}`, and the phone app rang with "reports a fault". It is now
+  only the **Waste bin full** alert, a consumable, which follows once the bin
+  has read full for a minute. It also left `full` in Home Assistant's
+  **Error** sensor beside **Waste Bin Full**; that sensor now keeps to real
+  faults.
+- **A fault alert carries the fault's name to the phone.** The push message
+  and the notification socket have a new `faults` key: the device's own flag
+  names (`blk_d`, `hallT`), so the app can say what failed in the phone's
+  language. The fault's text still never leaves the server.
+
+### Fixed
+
 - **A feeder's day of totals starts at 0 even when nothing was dispensed**
   (issue #191). Times Dispensed, Total Dispensed and the per-hopper amounts
   began a new day only when a meal put food out. A day whose every meal was

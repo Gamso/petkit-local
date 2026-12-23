@@ -11,7 +11,7 @@ The message (`message`, `PUSH_VERSION` 1) is stable keys only, so the app writes
 the notification itself, in the phone's language, and nothing in it is worth
 stealing::
 
-    {"v":1,"kind":"toilet","device_id":100,"pet_id":2,"code":"10","ts":1763150000}
+    {"v":1,"kind":"toilet","device_id":100,"pet_id":2,"code":"10","faults":[],"ts":1763150000}
 
 No title, no free text (a device's own fault text never leaves), no token, no
 URL. A few hundred bytes at most, far under UnifiedPush's 4096.
@@ -78,7 +78,7 @@ LANE_SIZE = 16
 
 
 def message(notification: Notification, now: float) -> dict[str, Any]:
-    """The push message for `notification`: exactly these six keys."""
+    """The push message for `notification`: exactly these seven keys."""
     code = notification.code
     return {
         "v": PUSH_VERSION,
@@ -86,6 +86,7 @@ def message(notification: Notification, now: float) -> dict[str, Any]:
         "device_id": to_int(notification.device_id, None),
         "pet_id": to_int(notification.pet_id, None),
         "code": str(code)[:MAX_CODE] if code is not None else None,
+        "faults": list(notification.faults),
         "ts": int(notification.ts if notification.ts is not None else now),
     }
 

@@ -182,6 +182,31 @@ def test_a_fountain_error_and_an_mqtt_error():
     assert rules.from_event(_row("error_over", "d4h")) is None
 
 
+def test_a_full_bin_is_not_a_fault_but_a_real_one_with_it_is():
+    """A Pura Max 2 (fw 1.652) ends a dump into a full bin with this event."""
+    assert rules.from_event(_row("error_start", "t4", content={"err": "full"})) is None
+    assert rules.from_event(_row("1", "t5", content={"err": "full"})) is None
+    both = rules.from_event(_row("error_start", "t4", content={"err": "full,hallT"}))
+    assert both.kind == KIND_ERROR and both.faults == ("hallT",)
+
+
+def test_a_fault_is_named_by_the_devices_own_flag_and_nothing_else_gets_out():
+    def faults(err):
+        return rules.from_event(_row("error_start", "d4sh", content={"err": err})).faults
+
+    assert faults("blk_d") == ("blk_d",)
+    assert faults({"blk_d": 1, "moto": 0, "DC": 1}) == ("blk_d", "DC")
+    # "No error" sentinels, a number, and free text name no fault.
+    for err in ("", "NULL", 256, "motor stalled near http://x", "x" * 40, None):
+        assert faults(err) == ()
+    assert len(faults([f"f{i}" for i in range(20)])) == rules.MAX_FAULTS
+    # The state's fault carries the names beside its text; no other kind has any.
+    state = {"boxFull": 1, "errorMsg": "Dispensing blocked", "errorFlags": ["blk_d"]}
+    found = rules.active_conditions(1, "d4sh", state)
+    assert found["errorMsg:Dispensing blocked"].notification.faults == ("blk_d",)
+    assert found["boxFull"].notification.faults == ()
+
+
 def test_an_unknown_code_or_a_malformed_row_is_no_notification():
     assert rules.from_event(_row("999", "t5")) is None
     assert rules.from_event({"event_type": None}) is None

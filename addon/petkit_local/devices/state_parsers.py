@@ -357,11 +357,20 @@ def _extract_error_flags(body: dict[str, Any], state: dict[str, Any],
     err = body.get("err")
     if not isinstance(err, dict):
         return
-    active = [codes.error_flag_label(flag, device_type)
-              for flag, value in err.items() if value and flag != "full"]
-    state["errorMsg"] = ", ".join(active) if active else ""
-    if "full" in err:
-        state["boxFull"] = err["full"]
+    set_faults(state, codes.error_flag_names(err), device_type)
+    if codes.ERR_BIN_FULL in err:
+        state["boxFull"] = err[codes.ERR_BIN_FULL]
+
+
+def set_faults(state: dict[str, Any], flags: list[str], device_type: str = "") -> None:
+    """Write the faults a device reports: `errorMsg` to read, `errorFlags` to match.
+
+    The two always move together. `errorFlags` holds the device's own names,
+    which is what the phone app can translate; `errorMsg` is our English text.
+    """
+    faults = [flag for flag in flags if flag != codes.ERR_BIN_FULL]
+    state["errorFlags"] = faults
+    state["errorMsg"] = ", ".join(codes.error_flag_label(f, device_type) for f in faults)
 
 
 #: The device's LAN address inside the free-form `other` string, e.g.

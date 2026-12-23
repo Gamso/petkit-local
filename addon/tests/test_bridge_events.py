@@ -179,6 +179,29 @@ async def test_event_persistence_emits_hub_event(setup):
     assert "event" in kinds
 
 
+async def test_a_full_bin_is_not_left_in_the_error_sensor(setup):
+    """A Pura Max 2 (fw 1.652) at the end of a dump: the property post raises
+    `err.full`, then `error_start` says it again as an event."""
+    _, device, _, _, _, _, bridge = setup
+
+    async def event(name, content):
+        await bridge._handle_event(device, name, {"params": {"content": json.dumps(content)}})
+
+    await bridge._handle_event(device, "property",
+                               {"params": {"err": {"full": 1, "hallT": 0}, "box": 100}})
+    await event("error_start", {"err": "full"})
+    assert device.state["boxFull"] == 1
+    assert device.state["errorMsg"] == "" and device.state["errorFlags"] == []
+
+    # A real fault shows, and the bin being emptied does not clear it.
+    await event("error_start", {"err": "hallT"})
+    assert device.state["errorMsg"] == "hallT" and device.state["errorFlags"] == ["hallT"]
+    await event("error_over", {"err": "full"})
+    assert device.state["boxFull"] == 0 and device.state["errorMsg"] == "hallT"
+    await event("error_over", {"err": "hallT"})
+    assert device.state["errorMsg"] == "" and device.state["errorFlags"] == []
+
+
 async def test_the_request_credential_never_lands_in_device_state(setup):
     """Every MQTT `params` carries the transport envelope beside the telemetry —
     on a live T5, all 186 `property` posts included `XDevice`, which is the

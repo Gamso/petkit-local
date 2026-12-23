@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING, Any, AsyncIterable
 from petkit_local.devices import addresses, payloads
 from petkit_local.devices.registry import DeviceRegistry
 from petkit_local.devices.state_parsers import (
-    apply_consumable_state, normalize_property_params, reported_ip,
+    apply_consumable_state, normalize_property_params, reported_ip, set_faults,
 )
 from petkit_local.ha.categories import get_setting_fields
 from petkit_local.events import codes, ingest
@@ -65,21 +65,27 @@ log = logging.getLogger(__name__)
 STARTUP_DELAY_SECONDS = 2.0
 
 
-def _error_text(err: object, device_type: str) -> str:
-    """An `error_start` payload rendered the way an `err{}` block is.
+def _apply_error_event(device: Device, err: object, *, over: bool) -> None:
+    """Put an `error_start`/`error_over` into the state the way an `err{}` block is.
 
-    The field arrives in more than one shape -- one flag name, several of them,
-    or a bit object like the one a property post carries -- and all three end in
-    the same Error sensor, so all three get the same vocabulary. An unknown name
-    survives as itself, exactly as `error_flag_label` promises.
+    Through the same table as the `err{}` bits: an `error_start` carries the
+    fault as one of those names, so writing it raw meant the Error sensor read
+    "Tray full" when the fault arrived on a property post and `taryF` when the
+    same fault arrived as an event.
+
+    A full bin is the exception on both paths: it is not a fault. A Pura Max 2
+    sends `error_start {"err": "full"}` right after the property post that
+    raises the same bit, and that left "full" in the Error sensor beside a
+    Waste Bin Full that already said it. It sets `boxFull` and leaves any real
+    fault alone.
     """
-    if isinstance(err, dict):
-        names = [str(k) for k, v in err.items() if v]
-    elif isinstance(err, (list, tuple)):
-        names = [str(v) for v in err if v]
-    else:
-        names = [part.strip() for part in str(err).split(",") if part.strip()]
-    return ", ".join(codes.error_flag_label(n, device_type) for n in names)
+    flags = codes.error_flag_names(err)
+    if codes.ERR_BIN_FULL in flags:
+        device.state["boxFull"] = 0 if over else 1
+        flags = [f for f in flags if f != codes.ERR_BIN_FULL]
+        if not flags:
+            return
+    set_faults(device.state, [] if over else flags, device.device_type)
 
 
 RECONNECT_DELAY_SECONDS = 5.0
@@ -544,13 +550,7 @@ class MQTTBridge:
         if event_type in ("error_start", "error_over"):
             err = content.get("err", content.get("errorMsg"))
             if err is not None:
-                # Through the same table `err{}` bits go through. An
-                # `error_start` carries the fault as ONE of those names rather
-                # than as a set of bits, so writing it raw meant the Error
-                # sensor read "Tray full" when the fault arrived on a property
-                # post and `taryF` when the same fault arrived as an event.
-                device.state["errorMsg"] = "" if event_type == "error_over" \
-                    else _error_text(err, device.device_type)
+                _apply_error_event(device, err, over=event_type == "error_over")
 
         elif event_type == "data_get":
             await self._reply_user_get(device, params)
