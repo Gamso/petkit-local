@@ -30,7 +30,7 @@ from petkit_local.ai.pets import (
 )
 from petkit_local.devices.base import Device
 from petkit_local.devices.ble import BLEDevice
-from petkit_local.events import decode
+from petkit_local.events import cycles, decode
 from petkit_local.events.sessions import content_of_row, served_amounts, session_filters
 from petkit_local.ha.commands import DESTRUCTIVE_ACTIONS, device_actions
 from petkit_local.ha.discovery import EntityDef
@@ -111,6 +111,35 @@ def accessory_ref(a: BLEDevice) -> dict[str, Any]:
     return {"id": a.petkit_id, "type": a.ble_type, "kind": accessory_kind(a)}
 
 
+def litter_cycle(cycle: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The cycle a litter box is running (`events/cycles.py`), None when idle.
+
+    `started_at` is the server's time, None when it did not see the start.
+    """
+    if cycle is None:
+        return None
+    return {
+        "mode": cycle["mode"],
+        "phase": cycle["phase"],
+        "pause_reason": cycle["pause_reason"],
+        "started_at": _ts(cycle["started_at"]),
+        "typical_duration_sec": cycle["typical_duration_sec"],
+    }
+
+
+def litter_cycle_end(ended: dict[str, Any] | None) -> dict[str, Any] | None:
+    """How a litter box's last cycle ended, None when no end is known."""
+    if ended is None:
+        return None
+    return {
+        "mode": ended["mode"],
+        "result": ended["result"],
+        "started_at": _ts(ended["started_at"]),
+        "ended_at": ended["ended_at"],
+        "duration_sec": ended["duration_sec"],
+    }
+
+
 def device_summary(d: Device, accessories: list[BLEDevice] | tuple = ()) -> dict[str, Any]:
     """One device in the list. `last_seen` is the latest contact on either transport.
 
@@ -135,6 +164,9 @@ def device_summary(d: Device, accessories: list[BLEDevice] | tuple = ()) -> dict
     (`Device.supports_ai`): the devices a pet's face photos are worth assigning
     to. In the summary for the same reason as `talk` -- it can turn on once the
     device first asks for its recognition config, and `/ws` should say so.
+
+    `cycle` and `last_cycle` are here, not only in the detail, for that reason
+    too: a pause or an end reaches the phone as a `device` message.
     """
     last = max(d.last_seen or 0, d.last_mqtt or 0, d.last_heartbeat or 0,
                d.last_state_report or 0)
@@ -155,8 +187,8 @@ def device_summary(d: Device, accessories: list[BLEDevice] | tuple = ()) -> dict
         "connection": "wifi",
         "parent_id": None,
         "accessories": [accessory_ref(a) for a in accessories],
-        "cycle": None,
-        "last_cycle": None,
+        "cycle": litter_cycle(cycles.current(d)),
+        "last_cycle": litter_cycle_end(cycles.last(d)),
     }
 
 

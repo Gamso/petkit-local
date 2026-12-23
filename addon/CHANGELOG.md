@@ -4,6 +4,19 @@
 
 ### New
 
+- **The phone app can follow a litter box's cycle, and knows when it is in
+  maintenance** (issue #197). A device now carries `cycle` in the app API: what
+  the box is doing, whether it is running, paused (and why, when that is known)
+  or going back into place, when the server was told it started, and how long
+  this box's last completed cycle of that kind took, its pauses left out.
+  `last_cycle` says how the previous one ended. Both are on `/devices` and sent
+  on `/ws` at each start, pause, resume and end. The start survives a restart
+  of the server. The end comes from the box: a cycle that goes silent for 20
+  minutes, or that a box now idle never closed, ends as `unknown`, and
+  maintenance is never ended for being silent. There is no percentage, since
+  the box reports none, and no usual length until one cycle has been seen from
+  start to end. Checked against what a Pura Max 2 (fw 1.652) sent over MQTT.
+  A box that reports none of this answers null. Home Assistant is unchanged.
 - **A camera learns of a pet change at once** (issue #174). After a photo is
   added or removed, a pet with photos is deleted or moved to other devices,
   or **Facial Recognition** is switched, each camera concerned that is on MQTT
