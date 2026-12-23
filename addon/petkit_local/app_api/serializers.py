@@ -155,6 +155,8 @@ def device_summary(d: Device, accessories: list[BLEDevice] | tuple = ()) -> dict
         "connection": "wifi",
         "parent_id": None,
         "accessories": [accessory_ref(a) for a in accessories],
+        "cycle": None,
+        "last_cycle": None,
     }
 
 
@@ -188,6 +190,8 @@ def accessory_summary(a: BLEDevice, parent: Device | None) -> dict[str, Any]:
         "connection": "ble",
         "parent_id": parent.petkit_id if parent else None,
         "accessories": [],
+        "cycle": None,
+        "last_cycle": None,
     }
 
 

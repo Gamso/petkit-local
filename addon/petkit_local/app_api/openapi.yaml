@@ -1235,7 +1235,7 @@ paths:
           is looked at at most once a second, so a burst of reports is one message.
         * `device` — a device's summary when anything other than `last_seen` changed
           (online or offline, transport, firmware, `talk`, an accessory linked or
-          unlinked),
+          unlinked, a litter box's `cycle` starting, pausing, resuming or ending),
           or when a new device appears (fetch `/devices/{id}` for its entities).
         * `device_removed`.
         * `timeline` — a timeline card that is new or changed (its photos or video
@@ -1889,7 +1889,8 @@ components:
     DeviceSummary:
       type: object
       required: [id, type, model, model_name, generation, kind, online, transport, last_seen,
-                 firmware, is_camera, talk, supports_ai, connection, parent_id, accessories]
+                 firmware, is_camera, talk, supports_ai, connection, parent_id, accessories,
+                 cycle, last_cycle]
       properties:
         id: { type: integer }
         type: { type: string, description: "Codename, e.g. `t5`, `d4sh`, `w5`, `k3`." }
@@ -1978,6 +1979,87 @@ components:
             litter box with a `purifier` here has a Pura Air (K3) linked. The firmware
             has one K3 slot, held by the first one listed.
           items: { $ref: "#/components/schemas/AccessoryRef" }
+        cycle:
+          description: |
+            What a litter box's mechanism is doing now, and since when. Null when it is
+            idle, for anything that is not a litter box, and for a box that reports none
+            of this. A change is announced on `/ws` as a `device` message.
+          oneOf:
+            - { $ref: "#/components/schemas/LitterCycle" }
+            - { type: "null" }
+        last_cycle:
+          description: |
+            How the last cycle ended, `maintenance` included; null when none is known.
+            It keeps describing the previous cycle while a new one runs.
+          oneOf:
+            - { $ref: "#/components/schemas/LitterCycleEnd" }
+            - { type: "null" }
+
+    LitterCycle:
+      type: object
+      description: |
+        A litter box's running cycle. The box reports starts, pauses, resumes and ends,
+        never a progress: there is no percentage to show, only an estimate made from
+        `started_at` and `typical_duration_sec`. The end always comes from the box.
+      required: [mode, phase, pause_reason, started_at, typical_duration_sec]
+      properties:
+        mode:
+          type: string
+          description: |
+            What it is doing, the same label the `device_status` entity displays:
+            `cleaning`, `dumping`, `odor removal`, `resetting`, `leveling`,
+            `calibrating`, `litter calibration` or `maintenance`. More may be added.
+        phase:
+          type: string
+          enum: [active, paused, resetting]
+          description: |
+            `resetting` is the drum going back to its place, which takes a while: 38 s
+            were seen on the way out of `maintenance`.
+        pause_reason:
+          type: [string, "null"]
+          description: |
+            Why it is paused: `pet_approaching`, `pet_entered` or `cover_opened`; more
+            may be added. Null when it is not paused, and when the box gives no reason
+            or one whose meaning is not known.
+        started_at:
+          type: [number, "null"]
+          description: |
+            When the server was told of the start, by the server's clock, never the
+            box's (which can be an hour off). Null when the server did not see the start,
+            having itself been started or cut off from the box in the middle of the
+            cycle: then there is no time to count from. It survives a restart of the
+            server.
+        typical_duration_sec:
+          type: [integer, "null"]
+          description: |
+            How long this box's last completed cycle of the same `mode` took, its pauses
+            left out. Null until one has been seen from start to end, and always null for
+            `maintenance`, which has no usual length.
+
+    LitterCycleEnd:
+      type: object
+      required: [mode, result, started_at, ended_at, duration_sec]
+      properties:
+        mode: { type: string, description: As `LitterCycle.mode`. }
+        result:
+          type: string
+          enum: [completed, canceled, failed, unknown]
+          description: |
+            `failed` includes a cycle the box stopped because its waste bin was full.
+            `unknown` when the box gave a result whose meaning is not known, or when its
+            end was never reported: it went back to idle, or silent, without saying so.
+        started_at:
+          type: [number, "null"]
+          description: By the server's clock; null when the start was missed.
+        ended_at:
+          type: number
+          description: |
+            By the server's clock. For an end that was never reported, the last moment
+            the box was known to be in the cycle, or the first it was known not to be.
+        duration_sec:
+          type: [integer, "null"]
+          description: |
+            From start to end, pauses included. Null when it is not known.
 
     AccessoryRef:
       type: object
