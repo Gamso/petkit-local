@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.6.0 — 2026-12-23
 
 ### New
 
@@ -52,9 +52,6 @@
   block without it and `lightRange` reboot-looped that D4 too. The rest of
   that pull request was already here: a single-hopper meal is sent as one
   `a`, and `factor` is in the D4's settings. Not tested on a D4 here.
-
-### Fixed
-
 - **A full waste bin is no longer announced as a fault.** A Pura Max 2 (fw
   1.652) that finishes emptying into a full bin sends `error_start
   {"err": "full"}`, and the phone app rang with "reports a fault". It is now
@@ -66,9 +63,6 @@
   and the notification socket have a new `faults` key: the device's own flag
   names (`blk_d`, `hallT`), so the app can say what failed in the phone's
   language. The fault's text still never leaves the server.
-
-### Fixed
-
 - **A feeder's day of totals starts at 0 even when nothing was dispensed**
   (issue #191). Times Dispensed, Total Dispensed and the per-hopper amounts
   began a new day only when a meal put food out. A day whose every meal was
@@ -76,9 +70,6 @@
   the previous day's figures. They now restart at the device's own midnight
   (the time zone it is served), in Home Assistant and in the app alike. A
   device whose clock is already past that midnight is not rolled back.
-
-### Fixed
-
 - **An error now says which fault it was** (issue #193). A D4SH's
   `error_start` carrying `{"err": "blk_d"}` read just **Error** in the panel,
   the app and its notifications, though the fault is named in the feeder's
