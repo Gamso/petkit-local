@@ -66,6 +66,14 @@ Two rules about placement that the map does not make obvious:
   "off" is exactly as wrong as reading presence as "on" if the payload was never going to carry the
   key. Same rule gives `workState` — a default of 0 there is `WORK_MODES[0] == "cleaning"`, which
   had an idle box reporting itself as cleaning 79% of the time.
+- **A litter cycle ends when the box says so, and `events/cycles.py` is the one place that decides.**
+  It is kept on `Device.litter_cycle` (persisted: only the start event says when a maintenance began)
+  from the events and from the work state of the message being read, never from `device.state`. A T4
+  goes on sending the finished dump's `work_state`, so after an end that mode opens nothing until an
+  idle report. A dump's second pause has the first one's `event_id + event_type`, so `is_new` is False
+  for it: steps are applied regardless, starts and ends are not. `started_at` is the server's receipt
+  (that T4's clock was 3508 s off; its own times are used for their difference only) and stays None
+  for a start nobody saw. No timeout may end maintenance.
 - **Every MQTT `params` carries the transport envelope with the telemetry** — `XDevice`, `event_id`,
   `timestamp`, `content`, `state` (`ingest.MQTT_ENVELOPE_KEYS`). `XDevice` is the signed request
   credential. Strip it with `telemetry_only()` before anything merges `params` into `device.state`,

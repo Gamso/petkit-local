@@ -554,7 +554,8 @@ reports, so it has no "last seen" of its own, and nothing to press.
 While the app is open it holds one WebSocket, `/app/v1/ws`, authenticated by
 the same token. It is sent every device once, then only what changes: the
 values that moved (at most once a second per device), a device going online or
-offline, a new or updated timeline card. Signing the phone out — from the app or
+offline, a litter box's cycle starting, pausing or ending, a new or updated
+timeline card. Signing the phone out — from the app or
 from the panel — closes its socket within a couple of seconds. A phone that
 stops reading is disconnected rather than queued for, and simply reconnects.
 
@@ -570,13 +571,26 @@ moves to `/app/v2`.
 Live updates come over one WebSocket, `/app/v1/ws` (not to be confused with
 live video, below). Its messages are in the same file (`UpdateMessage` and the
 `Update*` schemas): a `hello` with every device as `DeviceDetail`, then `state`
-(only the entities that changed), `device` (a summary, when it went online or offline),
+(only the entities that changed), `device` (a summary, when it went online or
+offline, or when a litter box's cycle moved on),
 `device_removed` and `timeline` (a card to insert or replace by `id`, with the
 ids it `replaces`). Open the socket before fetching the timeline and merge by
 `id`. It closes with `4401` when the session ends (sign in again), `1013` when
 the app read too slowly (reconnect) and `1001` on shutdown — the same codes as
 the live-video socket, so one handler covers both. Writes answer
 `delivered`: `mqtt`, `queued` or `local`.
+
+A litter box's `cycle` is what it is doing now, null when idle: `mode` (the
+words of the Device Status sensor, `maintenance` included), `phase` (`active`,
+`paused`, `resetting`), `pause_reason`, `started_at` and
+`typical_duration_sec`. `last_cycle` is how the previous one ended. The box
+reports no progress, so show the time left as an estimate, and only when both
+`started_at` and `typical_duration_sec` are there: the first is null when the
+server was started in the middle of the cycle, the second until one has been
+seen whole. `started_at` is on the server's clock, which `hello` gives as
+`server_time`. Wait for `cycle` to go null rather than for the estimate to run
+out, and for maintenance rather than for your own `maintenance_stop`: the box
+can leave it from its own buttons, and takes a while to put itself back.
 
 Bluetooth accessories are listed by `/devices`, `/devices/{id}` and the socket
 like any device, under their own id: `connection` is `ble`, `parent_id` names

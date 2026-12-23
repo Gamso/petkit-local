@@ -36,7 +36,7 @@ from petkit_local.devices.state_parsers import (
     apply_consumable_state, normalize_property_params, reported_ip, set_faults,
 )
 from petkit_local.ha.categories import get_setting_fields
-from petkit_local.events import codes, ingest
+from petkit_local.events import codes, cycles, ingest
 from petkit_local.http.handlers.feed import feed_push, migrate_minute_schedule
 from petkit_local.events.ingest import (apply_derived_state, apply_state_snapshot,
                                         entity_for_event, telemetry_only)
@@ -516,6 +516,14 @@ class MQTTBridge:
         # two transports cannot drift — which is exactly what had happened.
         if is_new:
             apply_derived_state(device, event_type, content)
+
+        # For a `property` post too: its `params` are the report itself.
+        if device.is_litter:
+            cycles.observe(
+                device, event_type, content,
+                params if event_type == "property" else ingest._as_dict(event_state),
+                event_id=str(params.get("event_id") or "") or None, is_new=is_new)
+            self._registry.mark_dirty()
 
         if event_type == "property":
             if params:
