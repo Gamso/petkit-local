@@ -23,13 +23,14 @@ is what a notification reads as, and what the tests pin a classification by.
 
 Each `Notification` also carries the stable keys the phone app's own push
 message is built from (`notify/push.py`): `code` — the event's `event_type` for
-an event, the `state` key for a condition, None for `offline` — `pet_id` and
-`ts`. Never the title or the message: the app writes those itself, in the
+an event, the `state` key for a condition, None for `offline` — `faults` — the
+device's own names for what failed, for an error — `pet_id` and `ts`. Never the title or the message: the app writes those itself, in the
 phone's language.
 """
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -75,6 +76,9 @@ class Notification:
     #: condition's `state` key (`errorMsg` for the device's own fault text,
     #: which is never sent), None when the kind says it all.
     code: str | None = None
+    #: The device's own names for what failed (`err` flags, `blk_d`), for
+    #: `KIND_ERROR` only. Names of a fixed shape, never the fault's text.
+    faults: tuple[str, ...] = ()
     pet_id: int | None = None
     #: When it happened (epoch seconds), when the row says; else when announced.
     ts: float | None = None
@@ -104,6 +108,25 @@ def _content(row: Mapping[str, Any]) -> dict[str, Any]:
 
 def _clip(text: str) -> str:
     return text if len(text) <= MAX_MESSAGE else text[:MAX_MESSAGE - 1] + "…"
+
+
+#: A flag name as every firmware spells them. A device's `err` is untrusted, so
+#: anything else in it is dropped rather than sent to a phone.
+_FAULT_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,31}")
+#: Faults named in one notification. More than one at a time is already rare.
+MAX_FAULTS = 4
+
+
+def _faults(err: Any) -> tuple[str, ...]:
+    """The fault names in an `err` value, without the ones that are no fault."""
+    names = [n for n in codes.error_flag_names(err)
+             if n != codes.ERR_BIN_FULL and n.lower() not in decode.ERR_NONE
+             and _FAULT_NAME.fullmatch(n)]
+    return tuple(dict.fromkeys(names))[:MAX_FAULTS]
+
+
+def _only_bin_full(err: Any) -> bool:
+    return codes.error_flag_names(err) == [codes.ERR_BIN_FULL]
 
 
 def from_event(row: Mapping[str, Any], pet_name: str | None = None) -> Notification | None:
@@ -150,10 +173,13 @@ def from_event(row: Mapping[str, Any], pet_name: str | None = None) -> Notificat
                             tags=("x", KIND_FEED_FAILED), **common)
 
     if code.kind == codes.KIND_ERROR and code.role != codes.ROLE_ERROR_OVER:
+        if _only_bin_full(content.get("err")):
+            return None  # not a fault: the `boxFull` condition says it, as a consumable
         label = decode.event_label(event_type, content, device_type)
         return Notification(kind=KIND_ERROR, title="Device error",
                             message=_clip(f"{device}: {label}."), priority=PRIORITY_HIGH,
-                            tags=("rotating_light", KIND_ERROR), **common)
+                            tags=("rotating_light", KIND_ERROR),
+                            faults=_faults(content.get("err")), **common)
     return None
 
 
@@ -273,5 +299,6 @@ def active_conditions(device_id: Any, device_type: str | None,
         out[f"{ERROR_KEY}:{text}"] = ActiveCondition(ERROR_HOLD, Notification(
             kind=KIND_ERROR, device_id=device_id, title="Device error",
             message=_clip(f"{name}: {text}."), priority=PRIORITY_HIGH,
-            tags=("rotating_light", KIND_ERROR), code=ERROR_KEY))
+            tags=("rotating_light", KIND_ERROR), code=ERROR_KEY,
+            faults=_faults(state.get("errorFlags"))))
     return out

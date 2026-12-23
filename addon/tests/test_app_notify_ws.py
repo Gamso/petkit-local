@@ -208,7 +208,7 @@ async def test_hello_then_each_notification_as_the_push_message_with_an_id(nenv:
     schemas.check(got, "NotificationDelivery")
     assert got == {"type": "notification", "id": 1, "replay": False,
                    "message": {"v": 1, "kind": KIND_TOILET, "device_id": 100, "pet_id": 2,
-                               "code": "10", "ts": TS}}
+                               "code": "10", "faults": [], "ts": TS}}
     await nenv.event(_row("1", "t5", event_id="e2"))
     assert (await _next(ws))["id"] == 2
 
@@ -405,7 +405,7 @@ async def test_the_log_and_its_ids_survive_a_restart(unit, tmp_path: Path):
     stored = json.loads(path.read_text())
     assert stored["next_id"] == 5 and [e["id"] for e in stored["entries"]] == [1, 2, 3, 4]
     assert stored["entries"][0]["message"] == {"v": 1, "kind": KIND_ERROR, "device_id": 100,
-                                               "pet_id": None, "code": "1", "ts": TS}
+                                               "pet_id": None, "code": "1", "faults": [], "ts": TS}
 
     again = NotifyChannel(auth, path)
     assert again.last_id == 4

@@ -231,12 +231,19 @@ def test_an_error_event_reads_the_same_as_the_matching_bit():
     """The bug: the same fault said "Tray full" arriving on a property post and
     `taryF` arriving as an event, because one path went through the table and
     the other wrote the device's abbreviation straight into the sensor."""
-    from petkit_local.mqtt.bridge import _error_text
+    from types import SimpleNamespace
 
-    assert _error_text("taryF", "w7h") == "Tray full"
-    assert _error_text("taryF,cycL", "w7h") == "Tray full, Circulation pump stalled"
-    assert _error_text({"taryF": 1, "cycL": 0}, "w7h") == "Tray full"
-    assert _error_text("brandNew", "w7h") == "brandNew"
+    from petkit_local.mqtt.bridge import _apply_error_event
+
+    def shown(err):
+        device = SimpleNamespace(device_type="w7h", state={})
+        _apply_error_event(device, err, over=False)
+        return device.state["errorMsg"]
+
+    assert shown("taryF") == "Tray full"
+    assert shown("taryF,cycL") == "Tray full, Circulation pump stalled"
+    assert shown({"taryF": 1, "cycL": 0}) == "Tray full"
+    assert shown("brandNew") == "brandNew"
 
 
 # --- the fountain branch must not touch other models ------------------------

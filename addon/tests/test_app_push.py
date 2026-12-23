@@ -343,7 +343,7 @@ async def test_whatever_ends_the_session_ends_its_registration(api: Env):
 
 # --- the message --------------------------------------------------------------------
 
-async def test_the_push_server_receives_six_stable_keys(penv: PushEnv, fake, allow_loopback):
+async def test_the_push_server_receives_seven_stable_keys(penv: PushEnv, fake, allow_loopback):
     endpoint = fake.url(f"/{SECRET}") + f"?up=1&k={QUERY_SECRET}%2Fz"
     await penv.session("Pixel", endpoint)
     await penv.event(_row("10", "t5", content={"is_shit": 1, "shit_weight": 32},
@@ -353,7 +353,7 @@ async def test_the_push_server_receives_six_stable_keys(penv: PushEnv, fake, all
     assert req["method"] == "POST" and req["path"] == f"/{SECRET}"
     assert req["raw"] == f"/{SECRET}?up=1&k={QUERY_SECRET}%2Fz"  # sent exactly as registered
     assert req["body"] == (b'{"v":1,"kind":"toilet","device_id":100,"pet_id":2,'
-                           b'"code":"10","ts":1763150000}')
+                           b'"code":"10","faults":[],"ts":1763150000}')
     headers = req["headers"]
     assert headers["Content-Type"] == "application/json"
     assert headers["TTL"] == str(PUSH_TTL) and headers["Urgency"] == "normal"
@@ -383,7 +383,7 @@ def test_a_state_condition_sends_its_key_and_never_the_fault_text():
     assert json.loads(bodies["boxFull"])["code"] == "boxFull"
     fault = next(b for k, b in bodies.items() if k.startswith("errorMsg"))
     assert json.loads(fault) == {"v": 1, "kind": KIND_ERROR, "device_id": 7, "pet_id": None,
-                                 "code": "errorMsg", "ts": TS}
+                                 "code": "errorMsg", "faults": [], "ts": TS}
     assert b"Motor" not in fault
     # Even an absurd code stays small.
     huge = Notification(kind=KIND_ERROR, device_id="12", title="t", message="m",
@@ -592,7 +592,9 @@ def test_the_openapi_file_documents_the_push_routes_and_message():
     schema = callback["requestBody"]["content"]["application/json"]["schema"]
     assert schema == {"$ref": "#/components/schemas/PushMessage"}
     documented = spec["components"]["schemas"]["PushMessage"]
-    assert set(documented["properties"]) == set(documented["required"]) == set(
-        message(Notification(kind=KIND_TOILET, device_id=1, title="", message=""), TS))
+    sent = set(message(Notification(kind=KIND_TOILET, device_id=1, title="", message=""), TS))
+    assert set(documented["properties"]) == sent
+    # `faults` came later: a catch-up message logged before it does not have it.
+    assert set(documented["required"]) == sent - {"faults"}
     request = spec["components"]["schemas"]["PushRegistrationRequest"]
     assert request["properties"]["endpoint"]["maxLength"] == push.MAX_ENDPOINT_LENGTH

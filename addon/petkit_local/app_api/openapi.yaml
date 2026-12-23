@@ -1827,6 +1827,17 @@ components:
             `sprayLeftDays`, `desiccantLeftDays`, `filterWarning`, `lackWarning`,
             `stgFullState`, `liquidLack` (`consumable`); `errorMsg` (`error`, the
             device's own fault text, which is not sent). `null` for `offline`.
+        faults:
+          type: array
+          maxItems: 4
+          items: { type: string, maxLength: 32 }
+          description: |
+            For an `error`, what failed: the device's own flag names, e.g. `blk_d` on a
+            feeder or `hallT` on a litter box, to be read with the device's `type`.
+            Translate the ones you know and keep a general text for the others. Empty
+            for every other kind and when the device names nothing. A full waste bin is
+            never here: it is the `consumable` alert `boxFull`. Absent from a server
+            older than this key, and from a catch-up message logged by one.
         ts: { type: integer, description: When it happened (Unix epoch seconds). }
 
     Info:
