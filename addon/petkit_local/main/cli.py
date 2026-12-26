@@ -3,17 +3,33 @@
 Nothing here reads the network or touches disk beyond the config file — parsing
 and overriding only, so `main()` has a finished `Config` before it builds a
 single service.
+
+Every flag can also be set by an environment variable, `PETKIT_` and the flag's
+name (`--api-url` is `PETKIT_API_URL`), so a container can be configured without
+rewriting its command line. A flag beats the variable, the variable beats the
+default. `--ha-addon` reads none of them: there the Supervisor's options are the
+only source.
 """
 from __future__ import annotations
 
 import argparse
+import os
+from collections.abc import Mapping
 
 from petkit_local.config import Config
+
+ENV_PREFIX = "PETKIT_"
+_TRUE = frozenset({"1", "true", "yes", "on"})
+_FALSE = frozenset({"0", "false", "no", "off"})
 
 
 def _build_parser() -> argparse.ArgumentParser:
     """Every flag the process accepts, in the order `--help` prints them."""
-    parser = argparse.ArgumentParser(description="petkit-local: local PetKit cloud replacement")
+    parser = argparse.ArgumentParser(
+        description="petkit-local: local PetKit cloud replacement",
+        epilog="Each flag can also be set by an environment variable: PETKIT_ and its name, "
+               "as in PETKIT_API_URL or PETKIT_NO_HA=true. The flag wins. Not read with "
+               "--ha-addon.")
     parser.add_argument("--config", default="config.json", help="Config file path")
     parser.add_argument("--port", type=int, default=None, help="HTTP port override")
     parser.add_argument("--mqtt-port", type=int, default=None, help="MQTT broker port")
@@ -58,9 +74,38 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _env_defaults(parser: argparse.ArgumentParser, environ: Mapping[str, str]) -> None:
+    """Make each flag's `PETKIT_*` variable, when set, that flag's default.
+
+    An empty variable counts as unset: compose passes on the ones left blank in
+    a `.env`. argparse converts a text default with the flag's own `type`, so a
+    bad port is the same error as on the command line; a switch is read here,
+    because "0" and "false" are both truthy to Python.
+    """
+    for action in parser._actions:
+        if action.dest in ("help", "ha_addon"):
+            continue
+        name = ENV_PREFIX + action.dest.upper()
+        value = environ.get(name, "").strip()
+        if not value:
+            continue
+        if action.nargs != 0:
+            parser.set_defaults(**{action.dest: value})
+        elif value.lower() in _TRUE | _FALSE:
+            parser.set_defaults(**{action.dest: value.lower() in _TRUE})
+        else:
+            parser.error(f"{name}: expected true or false, got {value!r}")
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    """Parse the command line (the process's own arguments by default)."""
-    return _build_parser().parse_args(argv)
+    """Parse the command line (the process's own arguments by default), then
+    fill what it leaves out from the environment, except under `--ha-addon`."""
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    if args.ha_addon:
+        return args
+    _env_defaults(parser, os.environ)
+    return parser.parse_args(argv)
 
 
 def build_config(args: argparse.Namespace) -> Config:

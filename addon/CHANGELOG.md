@@ -4,6 +4,13 @@
 
 ### New
 
+- **Every command-line flag can be set by an environment variable** (issue
+  #203, from upstream alex-so-3/petkit-local#75), for a run outside the Home
+  Assistant app: `PETKIT_` and the flag's name, as in `PETKIT_API_URL` or
+  `PETKIT_NO_HA=true`. A flag wins over its variable, and an empty variable
+  counts as unset. The container's command must still be
+  `python3 -m petkit_local.main`. Nothing changes for the Home Assistant app,
+  which reads none of them.
 - **Watch a camera live from the panel** (issue #207, from upstream
   alex-so-3/petkit-local#76). A **Watch live** button on a camera's page plays
   it with sound, through the panel's own address, so there is no port to map
