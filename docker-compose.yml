@@ -118,6 +118,12 @@ services:
       # directory to browse them from HA, or leave it local.
       - ./media:/media/petkit
 
+    # Every flag below can be an environment variable instead: PETKIT_ and its
+    # name, as in PETKIT_NO_HA=true or PETKIT_HA_MQTT_PASS=secret. With
+    # `env_file: .env` on this service, `.env` can then hold them all, and the
+    # command stops at `petkit_local.main`. Keep that command: the image's own
+    # one is the Home Assistant app's, which reads none of these. A flag left
+    # here wins over its variable.
     command:
       - python3
       - -m

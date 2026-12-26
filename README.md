@@ -280,7 +280,8 @@ python -m petkit_local.main \
 
 `--help` lists every flag; the useful ones are `--mqtt-tls` / `--mqtt-tls-port`, `--web-port`,
 `--offline-timeout` and `--debug`. `--no-ha` turns the Home Assistant side off entirely — drop it and
-pass `--ha-mqtt-host` to publish entities.
+pass `--ha-mqtt-host` to publish entities. Each flag can be an environment variable instead:
+`PETKIT_` and its name, as in `PETKIT_API_URL` or `PETKIT_NO_HA=true`. A flag wins over its variable.
 
 </details>
 
