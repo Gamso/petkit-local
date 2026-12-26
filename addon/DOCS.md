@@ -432,6 +432,25 @@ models and does not support ESP32 feeders such as the D4S Gemini.
 Chrome or Edge only, on desktop or Android. Firefox, Safari and iOS have no Web
 Bluetooth at all.
 
+### Without a browser
+
+A command does the same from any computer with Bluetooth near the device, over a
+plain-HTTP panel or on a server with no screen. It needs Python 3.10 or newer and one file,
+[`ble_provision.py`](https://github.com/Gamso/petkit-local/blob/main/addon/petkit_local/ble_provision.py),
+copied to that computer:
+
+```sh
+pip install bleak
+python3 ble_provision.py --scan-only
+python3 ble_provision.py --ssid MyWifi --server http://192.168.1.10/6/
+```
+
+Put the device in pairing mode first. The first run lists what it finds and
+changes nothing; the second asks for the Wi-Fi password and sets the device up.
+`--server` is the **apiServers URL** shown on the Provision tab, with an address
+the device can reach. The clock offset is this computer's unless `--tz` says
+otherwise. On Windows, add `--zone Europe/Paris` (yours) to name the time zone too.
+
 ## The phone app
 
 A separate app can show your devices, the timeline, photos and clips, and your

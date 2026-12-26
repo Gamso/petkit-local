@@ -795,8 +795,12 @@ async function watchForDevice() {
   }, 5000);
 }
 
+// The two exchanges are exported for `tests/test_ble_provision.py`, which holds
+// the command-line version (`petkit_local/ble_provision.py`) to them.
 export {
   loadProvision,
+  provisionPetkit,
+  provisionBlufi,
   provisionWarning,
   provisionUrlWarning,
   blufiExplain,
