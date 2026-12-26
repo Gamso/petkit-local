@@ -91,12 +91,12 @@ API_USERNAME = "petkit"
 #: together rewrite this very file and re-read it — an `exec:` source of the
 #: caller's choosing, i.e. a shell in this container for whoever holds the
 #: password — plus `/api/exit`, the log and every discovery helper. Checked
-#: against go2rtc 1.9.14: with this list those answer 404, without it 200.
+#: against go2rtc 1.11.0: with this list those answer 404, without it 200.
 #: The list is enforced on loopback too, so whatever the app API proxies
 #: (`app_api/video.py`) must be on it. `/api/stream.m3u8` is HLS's entry point —
 #: it opens the session the `/api/hls/...` files are then fetched under — and
 #: without it every HLS session 404s once the API is published (checked on
-#: 1.9.14: 404 with the list, 200 without).
+#: 1.11.0: 404 with the list, 200 without).
 API_PUBLIC_PATHS = (
     "/", "/api", "/api/streams", "/api/ws", "/api/webrtc",
     "/api/frame.jpeg", "/api/frame.mp4", "/api/stream.mp4", "/api/stream.mjpeg",
@@ -110,6 +110,7 @@ AUTO_CANDIDATE = "auto"
 #: What a browser sends over WebRTC and go2rtc hands an `exec:` sink as is:
 #: raw A-law at 8 kHz. Browsers offer Opus, PCMA and PCMU; go2rtc writes the
 #: RTP payload unchanged to the command's stdin, so the sink is told which.
+#: `#format=pcm` is what keeps it raw: since 1.11 go2rtc wraps it in NUT.
 BACKCHANNEL_AUDIO = "pcma/8000"
 
 
@@ -168,7 +169,7 @@ def backchannel_source(ip: str) -> str:
         "exec:ffmpeg -hide_banner -nostats -loglevel warning -fflags nobuffer "
         "-flags low_delay -f alaw -ar 8000 -ac 1 -i pipe:0 "
         "-ar 16000 -ac 1 -c:a aac -b:a 48k -rw_timeout 5000000 "
-        f"-f adts tcp://{ip}:{TALK_TCP_PORT}#backchannel=1#audio={BACKCHANNEL_AUDIO}"
+        f"-f adts tcp://{ip}:{TALK_TCP_PORT}#backchannel=1#format=pcm#audio={BACKCHANNEL_AUDIO}"
     )
 
 #: How often the supervisor reconciles. Same shape and the same reasoning as

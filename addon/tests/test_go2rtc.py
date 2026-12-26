@@ -383,7 +383,7 @@ async def test_reconcile_uses_the_host_candidate_and_adds_a_backchannel_per_sink
     assert doc["api"]["listen"] == g.API_ADDR, "no password, no public API"
     assert len(streams["1"]) == 3 and len(streams["2"]) == 2
     talk = streams["1"][2]
-    assert talk.startswith("exec:ffmpeg ") and talk.endswith(f"#backchannel=1#audio={g.BACKCHANNEL_AUDIO}")
+    assert talk.startswith("exec:ffmpeg ") and talk.endswith(f"#backchannel=1#format=pcm#audio={g.BACKCHANNEL_AUDIO}")
     assert f"tcp://192.0.2.7:{TALK_TCP_PORT}" in talk
     assert "-f alaw -ar 8000 -ac 1 -i pipe:0" in talk, "go2rtc hands the sink raw A-law"
 

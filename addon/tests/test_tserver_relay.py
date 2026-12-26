@@ -43,7 +43,7 @@ def tserver_flv(*frame_ts, seed=b"a"):
 
 
 def read_tags(stream):
-    """The tags of `stream` as go2rtc 1.9.14 reads them: a 9-byte header, then
+    """The tags of `stream` as go2rtc 1.11.0 reads them: a 9-byte header, then
     4+11 bytes (PreviousTagSize ignored) and the data, until it runs out."""
     assert stream[:3] == b"FLV"
     i = int.from_bytes(stream[5:9], "big")
@@ -642,7 +642,7 @@ async def test_a_restart_noticed_while_watched_is_probed_later(probes):
 @pytest.mark.parametrize("script,doubted", [
     (["silent"] * 3, True),
     # A tserver with no address space left: a header, then the end.
-    (["header"], True),
+    (["header"] * 3, True),
     (["serve"], False),
 ])
 async def test_the_relay_doubts_only_a_camera_that_failed_its_viewer(
@@ -858,3 +858,121 @@ def test_malformed_bytes_never_raise(junk):
     sp2.feed(tserver_flv(0))
     sp2.restart()
     assert sp2.feed(junk) == b"" and sp2.broken is not None
+
+
+# --- go2rtc 1.11 gives a source 5 s, before the header and in the stream -----
+
+async def test_a_slow_camera_is_waited_for_with_redirects(fake_factory):
+    """Each redirect starts go2rtc's clock again; it stays on one connection."""
+    fake = await fake_factory("silent", "serve")
+    relay = await _relay(fake, _cam(), redirect_seconds=0.2)
+    try:
+        reader, writer, head = await _get(relay)
+        redirects = 0
+        while head.startswith(b"HTTP/1.1 302 "):
+            assert b"\r\nLocation: /7\r\n" in head and b"\r\nContent-Length: 0\r\n" in head
+            redirects += 1
+            writer.write(b"GET /7 HTTP/1.1\r\nHost: x\r\n\r\n")
+            head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 5)
+        assert redirects >= 2 and head == FLV_HEAD
+        assert await reader.readexactly(len(FLV_BODY)) == FLV_BODY
+        assert len(fake.requests) == 2, "a redirect must not open the camera again"
+        writer.close()
+    finally:
+        await relay.stop()
+
+
+def test_the_redirects_outlast_every_attempt():
+    """go2rtc follows nine, then waits its 5 s for a real answer."""
+    longest = r.CLAIM_WAIT + r.ATTEMPTS * r.HEADER_TIMEOUT
+    assert r.REDIRECT_SECONDS < 5 and r.MAX_REDIRECTS <= 9
+    assert r.REDIRECT_SECONDS * r.MAX_REDIRECTS + 5 > longest
+
+
+async def test_a_viewer_that_leaves_while_waiting_frees_the_camera(fake_factory):
+    fake = await fake_factory("silent", "silent", "silent")
+    relay = await _relay(fake, _cam(), redirect_seconds=0.1, header_timeout=5)
+    try:
+        _, writer, head = await _get(relay)
+        assert head.startswith(b"HTTP/1.1 302 ")
+        writer.close()
+        assert await fake.wait_outcomes(1) == ["reset"]
+        for _ in range(50):
+            if not relay.busy(_cam()):
+                break
+            await asyncio.sleep(0.02)
+        assert not relay.busy(_cam()) and len(fake.requests) == 1
+    finally:
+        await relay.stop()
+
+
+async def test_a_200_with_no_stream_behind_it_is_retried(fake_factory):
+    fake = await fake_factory(FLV_HEAD, "serve")
+    relay = await _relay(fake, _cam())
+    try:
+        reader, writer, head = await _get(relay)
+        assert head == FLV_HEAD
+        assert await reader.readexactly(len(FLV_BODY)) == FLV_BODY
+        assert len(fake.requests) == 2
+        writer.close()
+    finally:
+        await relay.stop()
+
+
+async def test_a_silent_stream_is_kept_alive_with_empty_tags(fake_factory):
+    """go2rtc hears something all along, and the reopened stream still lines up."""
+    fake = await fake_factory("serve", "silent", "serve")
+    relay = await _relay(fake, _cam(), stall_seconds=0.3, keepalive_seconds=0.1)
+    try:
+        reader, writer, _ = await _get(relay)
+        loop = asyncio.get_running_loop()
+        got, last, gap = b"", loop.time(), 0.0
+        while len(fake.requests) < 3 or got.count(b"onMetaData") < 2:
+            got += await asyncio.wait_for(reader.read(4096), 5)
+            gap, last = max(gap, loop.time() - last), loop.time()
+        writer.close()
+        tags = read_tags(got)
+        assert gap < 0.45, "the reopen alone took longer than that"
+        assert any(not data for _, _, data in tags)
+        times = [ts for _, ts, _ in tags]
+        assert times == sorted(times)
+        assert [d for k, _, d in tags if k == VIDEO and d[1:2] == b"\x01"] == \
+            [d for k, _, d in read_tags(FLV_BODY) if k == VIDEO and d[1:2] == b"\x01"] * 2
+    finally:
+        await relay.stop()
+
+
+@pytest.mark.parametrize("trailer", [True, False])
+def test_empty_tags_fit_wherever_a_tag_can_start(trailer):
+    """After every byte, on the first connection and on a reopened one: either
+    nothing is sent, or what follows still reads as the same tags."""
+    first, second = tserver_flv(0, 40), tserver_flv(0, 40, seed=b"b")
+    if not trailer:
+        first = first[:-4]
+    want = None
+    for at in [None, *range(1, len(first) + 1), *range(-len(second), 0)]:
+        s = r.FlvSplicer()
+        out = b""
+        idles = 0
+        for i in range(len(first)):
+            out += s.feed(first[i:i + 1])
+            if at == i + 1:
+                for _ in range(2):
+                    idle = s.idle_tag()
+                    idles += bool(idle)
+                    out += idle
+        if s.splice_blocker() is None:
+            s.restart()
+            for i in range(len(second)):
+                out += s.feed(second[i:i + 1])
+                if at == i - len(second):
+                    for _ in range(2):
+                        idle = s.idle_tag()
+                        idles += bool(idle)
+                        out += idle
+        assert s.broken is None
+        real = [t for t in read_tags(out) if t[2]]
+        if at is None:
+            want = real
+        assert real == want, at
+        assert len(read_tags(out)) == len(want) + idles, at
