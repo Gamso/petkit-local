@@ -62,6 +62,7 @@ from petkit_local.media.tserver_relay import TserverRelay, probe_with_reset
 from petkit_local.media.turn import STUN_URL
 from petkit_local.patchers.camera import PROBE_PATH, is_relayed, main_stream_path, stream_urls
 from petkit_local.patchers.common import TALK_TCP_PORT
+from petkit_local.utils.coerce import to_int
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from petkit_local.devices.base import Device
@@ -176,7 +177,9 @@ def backchannel_source(ip: str) -> str:
 SUPERVISE_INTERVAL_SECONDS = 30.0
 
 #: How long a POSITIVE probe result is trusted. Long on purpose — see
-#: `probe_stream`.
+#: `probe_stream`. Not for a relayed model: each connection costs its tserver
+#: 8 MB for good, so a "yes" there lasts until something contradicts it
+#: (`Go2rtc._verdict_holds`).
 PROBE_TTL_SECONDS = 600.0
 
 #: How long a NEGATIVE one is. A camera that answered "no stream" is usually
@@ -443,6 +446,9 @@ class Go2rtc:
         #: nothing about another, and the address seeded from `last_ip` at
         #: startup may be stale.
         self._probes: dict[int, tuple[float, bool, str]] = {}
+        #: petkit_id -> the uptime a relayed device last reported, to notice a
+        #: restart (`_verdict_holds`).
+        self._uptimes: dict[int, int] = {}
         self._relay = relay if relay is not None else TserverRelay(registry)
 
     @property
@@ -525,6 +531,35 @@ class Go2rtc:
             return set(self.desired_streams())
         return {name for name, info in (streams or {}).items() if (info or {}).get("consumers")}
 
+    def _verdict_holds(self, device: Device, ip: str, now: float) -> bool:
+        """Whether the last probe's answer still stands, so none is needed.
+
+        For most cameras that is a matter of age. A relayed one (a D4SH) has a
+        limited number of connections per boot (`media/tserver_relay.py`), and
+        a probe every ten minutes used them all up in under three days: the
+        camera then answered with no video until it was restarted. So its "yes"
+        does not expire. It is asked again only when it restarted, changed
+        address, or failed a viewer; its "no" is retried as for any other.
+        """
+        pid = device.petkit_id
+        restarted = False
+        if is_relayed(device):
+            uptime = to_int(device.state.get("runtime"), None)
+            if uptime is not None:
+                restarted = uptime < self._uptimes.get(pid, 0)
+                self._uptimes[pid] = uptime
+        deadline, available, probed_ip = self._probes.get(pid, (0.0, False, ""))
+        if restarted:
+            # Kept as an expired verdict, so a pass that cannot probe now
+            # (somebody is watching) still leaves the next one asking.
+            self._probes[pid] = (0.0, False, probed_ip)
+            return False
+        if probed_ip != ip:
+            return False
+        if is_relayed(device) and available:
+            return not self._relay.doubted(device)
+        return deadline > now
+
     async def refresh_probes(self) -> None:
         """Re-probe cameras whose verdict has expired.
 
@@ -542,8 +577,11 @@ class Go2rtc:
                 device.state.pop(STREAM_AVAILABLE, None)
                 self._probes.pop(device.petkit_id, None)
                 continue
-            deadline, _, probed_ip = self._probes.get(device.petkit_id, (0.0, False, ""))
-            if deadline > now and probed_ip == ip:
+            if self._verdict_holds(device, ip, now):
+                if self._probes[device.petkit_id][1]:
+                    # A verdict that does not expire must also outlive whatever
+                    # drops the flag from `state`.
+                    device.state[STREAM_AVAILABLE] = True
                 continue
             if is_relayed(device):
                 # Through the relay's guard: the relay holding the device's one
@@ -552,6 +590,10 @@ class Go2rtc:
                     if not free:
                         continue
                     available = await probe_stream(ip, reset=True)
+                self._relay.clear_doubt(device)
+                if not available and device.state.get(STREAM_AVAILABLE):
+                    log.warning("go2rtc: device %s stopped serving its camera; if it stays that "
+                                "way, restart the device", device.petkit_id)
             else:
                 available = await probe_stream(ip)
             ttl = PROBE_TTL_SECONDS if available else PROBE_RETRY_SECONDS

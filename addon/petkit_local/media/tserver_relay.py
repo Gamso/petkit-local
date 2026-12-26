@@ -27,6 +27,14 @@ device, and this relay is the only thing that ever dials the device:
   so this refuses nothing in normal use. The availability probe takes the same
   slot (`probing`), so it never races a viewer; a viewer arriving mid-probe
   waits for it (bounded by `CLAIM_WAIT`) instead of being refused.
+* **Every connection costs the device memory it never gets back.** tserver maps
+  its 8 MB frame buffer once per connection and never unmaps it, reset or not.
+  Measured 2026-12-26 (fw 916): 4 connections, 4 more mappings, +33 MB of
+  address space; and after 4 days up it held 3.0 GB, all a 32-bit process can.
+  From there it answers `200 OK, video/x-flv` and closes without a byte, until
+  the device restarts. So ~370 connections are all it has per boot: nothing may
+  open one on a timer, which is why `media/go2rtc.py` keeps a relayed camera's
+  "yes" until this relay `doubted` it.
 * **What go2rtc reads is exactly what the device sent** — the response header
   and the FLV after it, byte for byte, so go2rtc sees the stream it read when
   it dialled the device itself. The request the device gets is the one
@@ -441,6 +449,8 @@ class TserverRelay:
         #: petkit_id -> "live" or "probe": who holds the device's one connection.
         self._busy: dict[int, str] = {}
         self._idle: dict[int, asyncio.Event] = {}
+        #: Devices that failed a viewer since they were last probed.
+        self._doubted: set[int] = set()
 
     @property
     def running(self) -> bool:
@@ -454,6 +464,16 @@ class TserverRelay:
     def busy(self, device: Device) -> bool:
         """Whether the device's one connection is held right now."""
         return device.petkit_id in self._busy
+
+    def doubted(self, device: Device) -> bool:
+        """Whether the camera failed a viewer since `clear_doubt`: it did not
+        answer, or it ended the stream itself. What tells `media/go2rtc.py`
+        to probe again, since a "yes" for a relayed camera has no expiry."""
+        return device.petkit_id in self._doubted
+
+    def clear_doubt(self, device: Device) -> None:
+        """A fresh probe has answered the question."""
+        self._doubted.discard(device.petkit_id)
 
     # --- the one-connection guard ----------------------------------------
 
@@ -573,6 +593,7 @@ class TserverRelay:
             path = main_stream_path(device)
             opened = await self._open_device(pid, ip, path)
             if opened is None:
+                self._doubted.add(pid)
                 writer.write(_reply(503, "Service Unavailable", "the camera did not answer"))
                 return
             await self._pump(pid, ip, path, *opened, reader, writer)
@@ -684,6 +705,10 @@ class TserverRelay:
         try:
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             first = next(iter(done))
+            # Not on any other error: go2rtc hanging up mid-write raises here too.
+            if tasks[first] == "device" and isinstance(first.exception(),
+                                                       (_StreamEnd, type(None))):
+                self._doubted.add(pid)
             if tasks[first] == "go2rtc" or first.exception() is not None:
                 why = "go2rtc left" if tasks[first] == "go2rtc" else f"{first.exception()}"
         except asyncio.CancelledError:
