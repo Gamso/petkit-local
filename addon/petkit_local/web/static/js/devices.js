@@ -903,7 +903,7 @@ function renderPanelBody(d) {
       // about applying and undoing a change to the firmware, and once it is
       // applied the address is just another fact about the device.
       d.streams && d.streams.rtsp
-        ? `<div style="margin:6px 0 10px"><label class="mut">Live view — give this one to Home Assistant${help(
+        ? `${renderSection('live', d)}<div style="margin:6px 0 10px"><label class="mut">Live view — give this one to Home Assistant${help(
             'Add it as a Generic Camera. Do NOT use the device’s own address below for that: Home Assistant opens a stream with PyAV, and the device’s FLV segfaults libav and restarts the whole of HA. go2rtc stands between the two.',
           )}</label>
       <div style="display:flex;gap:6px;margin-top:4px;align-items:center"><code style="flex:1;overflow-x:auto">${esc(d.streams.rtsp)}</code><button class="mini" data-action="copy-url" data-url="${esc(d.streams.rtsp)}">Copy</button></div>

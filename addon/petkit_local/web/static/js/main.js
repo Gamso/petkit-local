@@ -18,6 +18,7 @@
 //   capture · setup · patchers · provision   one tab each
 //   timeline   the day view; media  the thumbnails, player and gallery
 //   pets       the AI/Pets tab; cropper  the mugshot cropper it opens
+//   talk · live   a camera's microphone button and its live player
 //
 // SECURITY INVARIANT, and the reason the split changes nothing about it:
 // `esc` in core.js is the ONE escape, markup is built as strings and assigned
@@ -47,6 +48,7 @@ import './media.js';
 import './pets.js';
 import './cropper.js';
 import './talk.js';
+import './live.js';
 
 // Is this page the one the server would serve now?
 //

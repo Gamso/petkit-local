@@ -11,6 +11,12 @@
   counts as unset. The container's command must still be
   `python3 -m petkit_local.main`. Nothing changes for the Home Assistant app,
   which reads none of them.
+- **Watch a camera live from the panel** (issue #207, from upstream
+  alex-so-3/petkit-local#76). A **Watch live** button on a camera's page plays
+  it with sound, through the panel's own address, so there is no port to map
+  and it works behind a reverse proxy too. It needs Local Camera Streaming, as
+  every live view does. The camera is let go when the window is closed or the
+  tab is hidden.
 
 ### Fixed
 
@@ -22,6 +28,17 @@
   restarts or changes address, and when the live view fails. Measured on a D4SH
   (fw 916). Each live view still costs one connection. Meal videos were never
   affected.
+
+### Changed
+
+- **go2rtc, the camera relay in the image, goes from 1.9.14 to 1.11.0** (issue
+  #205, from upstream alex-so-3/petkit-local#74), with two changes of its own
+  followed here. It now gives up on a camera silent for 5 seconds, less than a
+  YumShare Dual-Hopper 2 takes to come back, so it is kept waiting meanwhile.
+  And it wraps a microphone's sound by default, so talking to a pet over WebRTC
+  asks for the plain sound the feeder's command reads. A Dual-Hopper 2 that
+  answers with no video behind it is now tried again before the live view
+  gives up.
 
 ## 2.6.0 — 2026-12-23
 

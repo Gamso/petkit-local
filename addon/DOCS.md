@@ -298,7 +298,8 @@ sound — and carry the viewer's microphone back to the device's speaker.
 3. **A player.** The panel's own **Talk** button on a camera's page needs
    neither of the steps above (only the patcher): it sends the browser's
    microphone through the panel, about a second behind, and needs a desktop
-   browser on an HTTPS page. For WebRTC there is no player in the panel yet.
+   browser on an HTTPS page. Its **Watch live** button needs no step either,
+   but does not use WebRTC: it is a second or two behind.
    Home Assistant's camera card has no microphone button either, so the
    consumer is the **WebRTC Camera** integration (HACS), and it needs go2rtc's
    API: set `go2rtc_api_password`, map `1984/tcp`, restart, add the

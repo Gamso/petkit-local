@@ -17,9 +17,14 @@ device, and this relay is the only thing that ever dials the device:
 * **A silent device is retried.** Measured: after a reset, a connection
   sometimes gets no answer at all within 8-10 s, and the next one works. So
   each attempt has `HEADER_TIMEOUT` to produce a response header (connect
-  included), a failed one is reset, and there are `ATTEMPTS` in all. go2rtc
-  waits: its HTTP client sets no response-header timeout (go2rtc 1.9.14,
-  `pkg/tcp/request.go`).
+  included, and the first byte of the stream after it), a failed one is reset,
+  and there are `ATTEMPTS` in all.
+* **go2rtc is kept waiting.** Since 1.10 it gives a source 5 s to answer and
+  5 s between two reads, less than a retry or a resume takes. So while the
+  device is being opened the relay redirects go2rtc to the same address, which
+  starts its clock again (`pkg/xnet/client.go`), and while a stream is silent
+  it sends empty FLV tags, which go2rtc reads and skips
+  (`pkg/flv/producer.go::readPacket`). Checked with the 1.11.0 binary.
 * **One device connection per device, ever.** A second live request for a
   device the relay is already streaming is refused with 503 rather than opening
   a second connection — tserver would only queue it, and queueing is the
@@ -83,8 +88,17 @@ RELAY_HOST = "127.0.0.1"
 RELAY_PORT = 1985
 #: tserver's port (the camera patcher's).
 DEVICE_STREAM_PORT = 80
-#: Per attempt: connect, send, and receive the whole response header.
+#: Per attempt: connect, send, and receive the response header and, after a
+#: 200, the first byte of its body.
 HEADER_TIMEOUT = 8.0
+#: go2rtc gives up on a source silent for 5 s, before the response header or in
+#: the stream (`pkg/core/helpers.go`, 1.11.0). The header is put off with a
+#: redirect this often; it follows nine, so 36 s, and an answer 5 s later is
+#: still in time: longer than `CLAIM_WAIT` and every attempt together.
+REDIRECT_SECONDS = 4.0
+MAX_REDIRECTS = 9
+#: A stream with nothing to send gets an empty tag after this long.
+KEEPALIVE_SECONDS = 2.0
 #: Attempts per live request, the first included.
 ATTEMPTS = 3
 #: Pause after an attempt that failed fast (refused, or closed empty), so the
@@ -160,12 +174,12 @@ def reset_socket() -> socket.socket:
 
 async def open_stream(host: str, port: int, path: str,
                       timeout: float) -> tuple[socket.socket, bytes] | None:
-    """Dial tserver, send the GET, and read up to the end of its header.
+    """Dial tserver, send the GET, and read its header and, after a 200, the
+    start of its body: a 200 with no stream behind it is no answer.
 
-    Returns the socket (still open, linger 0) and everything read so far — the
-    header and whatever of the body arrived with it — or None, the socket then
-    already reset. Never raises: refused, timed out, closed empty and garbage
-    are all None.
+    Returns the socket (still open, linger 0) and everything read so far, or
+    None, the socket then already reset. Never raises: refused, timed out,
+    closed empty and garbage are all None.
     """
     loop = asyncio.get_running_loop()
     try:
@@ -175,11 +189,16 @@ async def open_stream(host: str, port: int, path: str,
         return None
     buf = b""
     answered = False
+
+    def complete() -> bool:
+        head, sep, body = buf.partition(b"\r\n\r\n")
+        return bool(sep) and (bool(body) or response_status(head) != 200)
+
     try:
         async with asyncio.timeout(timeout):
             await loop.sock_connect(sock, (host, port))
             await loop.sock_sendall(sock, device_request(host, path))
-            while b"\r\n\r\n" not in buf and len(buf) < MAX_HEADER_BYTES:
+            while not complete() and len(buf) < MAX_HEADER_BYTES:
                 chunk = await loop.sock_recv(sock, _CHUNK)
                 if not chunk:
                     break
@@ -187,7 +206,7 @@ async def open_stream(host: str, port: int, path: str,
     except (OSError, TimeoutError):
         pass
     else:
-        answered = b"\r\n\r\n" in buf or len(buf) >= MAX_HEADER_BYTES
+        answered = complete() or len(buf) >= MAX_HEADER_BYTES
     finally:
         # Cancellation included: whatever ends this without an answer resets
         # the socket here, rather than leaving it to the garbage collector.
@@ -264,7 +283,7 @@ async def _probe_once(target: tuple[str, int], path: str, signature: bytes,
 #: version, flags, u32 header size), then per tag a u32 PreviousTagSize and an
 #: 11-byte header — type, u24 data size, u24 timestamp, u8 timestamp bits
 #: 31-24, u24 stream id — then the data. go2rtc reads it the same way: 4+11
-#: bytes, then the data (go2rtc 1.9.14 `pkg/flv/producer.go::readPacket`).
+#: bytes, then the data (go2rtc 1.11.0 `pkg/flv/producer.go::readPacket`).
 _FLV_HEADER = 9
 _TAG_PREFIX = 4 + 11
 _TAG_TYPES = frozenset({8, 9, 18})  # audio, video, script
@@ -284,7 +303,7 @@ class FlvSplicer:
     go2rtc got (or nothing, if that size already went out), and each tag's
     timestamp gets `offset` added — `last_ts + FRAME_INTERVAL_MS` minus the
     first new tag's — so time keeps increasing across the seam. Script tags
-    and sequence headers are rebased and passed like any other: go2rtc 1.9.14
+    and sequence headers are rebased and passed like any other: go2rtc 1.11.0
     reads codecs only while probing, and in `Producer.Start` skips a repeated
     AVC sequence header, AAC header or script tag (`continue` / no case), so
     a repeat is harmless; and a stall during go2rtc's probe still needs them.
@@ -345,6 +364,28 @@ class FlvSplicer:
         self._state = _HEADER
         self._buf.clear()
         self._left = 0
+
+    def idle_tag(self) -> bytes:
+        """An empty tag to send go2rtc now, or nothing if it stands inside one.
+
+        go2rtc takes 4 bytes of PreviousTagSize with each tag header, and may
+        already hold some of them. The empty tag completes those and ends as
+        many bytes into the next, so whatever follows, from this connection or
+        the next, still lines up.
+        """
+        if self.splice_blocker() is not None:
+            return b""
+        size = 0 if self._last_size is None else 11 + self._last_size
+        sent = 0 if self.rewriting else len(self._buf)
+        if self._seam_open:
+            size, sent = self._seam_size, self._seam_sent
+            self._seam_size = 11
+        else:
+            self._last_size = 0
+        ts = self.last_ts or 0
+        tag = (bytes([18, 0, 0, 0]) + (ts & 0xFFFFFF).to_bytes(3, "big")
+               + bytes([ts >> 24, 0, 0, 0]))
+        return size.to_bytes(4, "big")[sent:] + tag + (11).to_bytes(4, "big")[:sent]
 
     def feed(self, data: bytes) -> bytes:
         """The bytes to send go2rtc for `data` the device sent."""
@@ -432,7 +473,9 @@ class TserverRelay:
                  header_timeout: float = HEADER_TIMEOUT, attempts: int = ATTEMPTS,
                  retry_delay: float = RETRY_DELAY, claim_wait: float = CLAIM_WAIT,
                  stall_seconds: float = STALL_SECONDS, max_resumes: int = MAX_RESUMES,
-                 resume_window: float = RESUME_WINDOW) -> None:
+                 resume_window: float = RESUME_WINDOW,
+                 redirect_seconds: float = REDIRECT_SECONDS,
+                 keepalive_seconds: float = KEEPALIVE_SECONDS) -> None:
         self._registry = registry
         self.host = host
         self.port = port
@@ -444,6 +487,8 @@ class TserverRelay:
         self.stall_seconds = stall_seconds
         self.max_resumes = max_resumes
         self.resume_window = resume_window
+        self.redirect_seconds = redirect_seconds
+        self.keepalive_seconds = keepalive_seconds
         self._server: asyncio.Server | None = None
         self._handlers: set[asyncio.Task[Any]] = set()
         #: petkit_id -> "live" or "probe": who holds the device's one connection.
@@ -584,21 +629,61 @@ class TserverRelay:
         if device is None or not is_relayed(device) or not _ipv4(ip):
             writer.write(_reply(404, "Not Found", "no relayed camera by that id"))
             return
-        if not await self._claim_live(pid):
-            log.info("tserver relay: device %s is already streaming; refusing a second "
-                     "connection", pid)
-            writer.write(_reply(503, "Service Unavailable", "the camera is already streaming"))
-            return
+        path = main_stream_path(device)
+        opening = asyncio.create_task(self._claim_and_open(pid, ip, path))
+        pumping = False
         try:
-            path = main_stream_path(device)
-            opened = await self._open_device(pid, ip, path)
+            if not await self._stall_go2rtc(pid, opening, reader, writer):
+                return
+            claimed, opened = opening.result()
+            if not claimed:
+                log.info("tserver relay: device %s is already streaming; refusing a second "
+                         "connection", pid)
+                writer.write(_reply(503, "Service Unavailable",
+                                    "the camera is already streaming"))
+                return
             if opened is None:
                 self._doubted.add(pid)
                 writer.write(_reply(503, "Service Unavailable", "the camera did not answer"))
                 return
+            pumping = True
             await self._pump(pid, ip, path, *opened, reader, writer)
         finally:
+            opening.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                claimed, opened = await opening
+                if opened is not None and not pumping:
+                    opened[0].close()
+                if claimed:
+                    self._release(pid)
+
+    async def _claim_and_open(
+            self, pid: int, ip: str,
+            path: str) -> tuple[bool, tuple[socket.socket, bytes] | None]:
+        """Take the device and open its stream. Whoever gets True owns the
+        claim; cancelled or failed, it is given back here."""
+        if not await self._claim_live(pid):
+            return False, None
+        try:
+            return True, await self._open_device(pid, ip, path)
+        except BaseException:
             self._release(pid)
+            raise
+
+    async def _stall_go2rtc(self, pid: int, opening: asyncio.Task[Any],
+                            reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> bool:
+        """Redirect go2rtc to the same address until `opening` is done. False
+        when it left, or asked for something else."""
+        for _ in range(MAX_REDIRECTS):
+            done, _pending = await asyncio.wait({opening}, timeout=self.redirect_seconds)
+            if done:
+                return True
+            writer.write(f"HTTP/1.1 302 Found\r\nLocation: /{pid}\r\n"
+                         "Content-Length: 0\r\n\r\n".encode())
+            if await self._read_target(reader) != pid:
+                return False
+        await asyncio.wait({opening})
+        return True
 
     async def _open_device(self, pid: int, ip: str,
                            path: str) -> tuple[socket.socket, bytes] | None:
@@ -659,14 +744,20 @@ class TserverRelay:
             splicer.restart()
             return body
 
+        def write(data: bytes) -> None:
+            nonlocal last_out
+            if data:
+                writer.write(data)
+                last_out = loop.time()
+
         async def down() -> None:
             nonlocal last_byte
-            writer.write(head)
-            await writer.drain()
+            write(head)
             _, sep, body = head.partition(b"\r\n\r\n")
             if not sep:
                 splicer.broken = "no response header"
             splicer.feed(body)
+            await writer.drain()
             resumed: float | None = None  # when the device went silent, until logged
             while True:
                 # Before a connection's first tag it may be waiting for a keyframe.
@@ -685,9 +776,8 @@ class TserverRelay:
                 if splicer.rewriting and splicer.broken is not None:
                     raise _StreamEnd(f"the reopened stream could not be followed "
                                      f"({splicer.broken})")
-                if out:
-                    writer.write(out)
-                    await writer.drain()
+                write(out)
+                await writer.drain()
                 if resumed is not None and splicer.offset is not None:
                     log.info("tserver relay: device %s resumed after a %.1f s gap; timestamps "
                              "shifted by %+d ms (resume %d in %.0f s)", pid,
@@ -700,7 +790,15 @@ class TserverRelay:
             while await reader.read(_CHUNK):
                 pass
 
-        last_byte = loop.time()
+        async def keepalive() -> None:
+            # Never between a `feed` and its `write`: there is no await there.
+            while True:
+                await asyncio.sleep(self.keepalive_seconds / 2)
+                if loop.time() - last_out >= self.keepalive_seconds:
+                    write(splicer.idle_tag())
+
+        last_byte = last_out = loop.time()
+        idler = asyncio.create_task(keepalive())
         tasks = {asyncio.create_task(down()): "device", asyncio.create_task(up()): "go2rtc"}
         try:
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
@@ -715,9 +813,9 @@ class TserverRelay:
             why = "the relay is stopping"
             raise
         finally:
-            for task in tasks:
+            for task in (idler, *tasks):
                 task.cancel()
-            for task in tasks:
+            for task in (idler, *tasks):
                 with contextlib.suppress(asyncio.CancelledError, Exception):
                     await task
             sock.close()
