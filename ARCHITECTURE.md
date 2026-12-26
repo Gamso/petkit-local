@@ -255,7 +255,8 @@ minutes (`patchers/camera.py::RELAYED_MODELS`, the D4SH) is read through
 leaves it with a TCP reset. Each connection also costs that tserver 8 MB it never frees, about 370
 per boot, so nothing may open one on a timer. That tserver also stops sending when the camera pipeline restarts
 (every ~82 s), so a connection silent for a few seconds is reset and reopened, and the new FLV
-spliced onto the one go2rtc is reading with its timestamps rebased (`FlvSplicer`).
+spliced onto the one go2rtc is reading with its timestamps rebased (`FlvSplicer`). go2rtc gives a source
+5 s, so meanwhile the relay redirects it to itself, or sends it empty FLV tags.
 
 ## Where the knowledge lives
 

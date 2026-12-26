@@ -1,7 +1,7 @@
 """Live video on the app API (`app_api/video.py`): fMP4 over a WebSocket, and HLS.
 
 go2rtc is played by an aiohttp test server speaking the protocol checked
-against go2rtc 1.9.14 in the add-on image (see the module docstring there).
+against go2rtc 1.11.0 in the add-on image (see the module docstring there).
 What is held here:
 
 * the stream name comes from the device, never from the client, and only a

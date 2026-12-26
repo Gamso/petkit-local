@@ -6,7 +6,7 @@ for the stream of the device named in the path:
 
 * **fMP4 over a WebSocket** (go2rtc's "MSE" mode) — the primary path, because it
   crosses a Cloudflare tunnel (WebRTC media is UDP and does not) and has no
-  segment to wait for. Protocol, checked against go2rtc 1.9.14 in the add-on
+  segment to wait for. Protocol, checked against go2rtc 1.11.0 in the add-on
   image: the client sends `{"type":"mse","value":"<codecs it can play>"}`;
   go2rtc answers ONE text `{"type":"mse","value":"video/mp4; codecs=\\"...\\""}`
   and then binary messages, the first `ftyp`+`moov` (the init segment), every
@@ -88,7 +88,7 @@ CLIENT_HEARTBEAT_SECONDS = 20.0
 #: A phone sends one small JSON request; nothing bigger is accepted.
 CLIENT_MAX_MESSAGE = 4096
 #: An HLS viewer that has requested nothing for this long no longer counts.
-#: go2rtc forgets the session itself after ~5 s idle (measured on 1.9.14).
+#: go2rtc forgets the session itself after ~5 s idle (1.9.14; gone within 8 s on 1.11.0).
 HLS_IDLE_SECONDS = 10.0
 #: How long go2rtc gets to accept the socket or answer an HLS request.
 UPSTREAM_TIMEOUT = 5.0
