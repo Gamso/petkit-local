@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **A YumShare Dual-Hopper 2's live view no longer dies after three or four
+  days** (issue #201). Its camera server keeps 8 MB of address space for every connection it
+  is ever given, and after about 370 of them it answers with no video until the
+  feeder restarts. petkit-local was using them up by itself, checking the
+  camera every ten minutes. It now checks when it starts, when the feeder
+  restarts or changes address, and when the live view fails. Measured on a D4SH
+  (fw 916). Each live view still costs one connection. Meal videos were never
+  affected.
+
 ## 2.6.0 — 2026-12-23
 
 ### New
