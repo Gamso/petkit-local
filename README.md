@@ -293,6 +293,7 @@ real work of setting the project up; everything else configures itself.
 Bluetooth and hand the device an `apiServers` value pointing here instead of at PetKit. The panel's
 **Provision** tab does it from your browser (Chrome or Edge, on a page served over HTTPS). It is also
 the only way a device ever gets a timezone — one provisioned without it stamps UTC onto its video.
+No HTTPS, or Bluetooth only on a server? [One command](addon/DOCS.md#without-a-browser) does the same.
 
 **ESP32 models** — Pura X, Pura Max and the non-camera feeders — can also be redirected by
 DNS, because they talk plain HTTP. Which name to redirect is a property of your device rather than of

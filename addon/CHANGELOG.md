@@ -10,6 +10,11 @@
   and it works behind a reverse proxy too. It needs Local Camera Streaming, as
   every live view does. The camera is let go when the window is closed or the
   tab is hidden.
+- **Set a device up over Bluetooth without a browser** (issue #209, from
+  upstream alex-so-3/petkit-local#46). `ble_provision.py` does what the Provision
+  tab does from a command line, for a panel on plain HTTP or a server with no
+  screen. The file can be copied alone to the computer that has Bluetooth; see
+  "Without a browser" in the documentation.
 
 ### Fixed
 
