@@ -66,9 +66,10 @@ class FakeTserver:
     """One scripted behaviour per incoming connection, and what each saw.
 
     `silent` reads the request and never answers; `serve` answers with an FLV
-    header and body and keeps the connection; `empty` closes at once; `html`
+    header and body and keeps the connection; `empty` closes at once; `header`
+    answers as if it would stream, then closes; `html`
     answers something that is not a stream; bytes are sent as they are. Short
-    of `empty`, every one then goes silent with the connection open — what a
+    of `empty` and `header`, every one then goes silent with the connection open — what a
     Dual-Hopper 2's tserver does once its camera pipeline restarts. Every connection then waits for
     the client to go, and records whether it left with a reset or a FIN.
     """
@@ -99,6 +100,11 @@ class FakeTserver:
             self.requests.append(await reader.readuntil(b"\r\n\r\n"))
             self.connected.set()
             if mode == "empty":
+                outcome = "closed by us"
+                return
+            if mode == "header":
+                writer.write(FLV_HEAD)
+                await writer.drain()
                 outcome = "closed by us"
                 return
             if isinstance(mode, bytes):
@@ -539,6 +545,127 @@ async def test_a_d4sh_the_relay_is_streaming_is_not_probed(tmp_path, monkeypatch
     relay._release(cam.petkit_id)
     await s.refresh_probes()
     assert calls == ["192.0.2.10"]
+
+
+# --- a connection costs the device 8 MB for good: none on a timer -----------
+
+@pytest.fixture
+def probes(tmp_path, monkeypatch):
+    """A supervisor over one D4SH and one T5, a clock, and the probes it sends."""
+    class Harness:
+        clock = 1000.0
+        answer = True
+
+        def __init__(self):
+            self.calls: list[str] = []
+            self.cam = _cam(1, ip="192.0.2.10")
+            self.t5 = _cam(2, device_type="t5", ip="192.0.2.11")
+            self.relay = r.TserverRelay(_registry(), port=0)
+            self.sup = g.Go2rtc(_registry(self.cam, self.t5), data_dir=str(tmp_path),
+                                relay=self.relay)
+
+        async def after(self, seconds):
+            """The addresses probed by one pass, `seconds` later."""
+            self.clock += seconds
+            self.calls.clear()
+            await self.sup.refresh_probes()
+            return list(self.calls)
+
+    h = Harness()
+
+    async def probe(ip, *a, **kw):
+        h.calls.append(ip)
+        return h.answer
+
+    monkeypatch.setattr(g, "probe_stream", probe)
+    monkeypatch.setattr(g.time, "monotonic", lambda: h.clock)
+    return h
+
+
+async def test_a_d4sh_that_answered_is_not_probed_on_a_timer(probes):
+    assert sorted(await probes.after(0)) == ["192.0.2.10", "192.0.2.11"]
+    for _ in range(20):
+        assert await probes.after(g.PROBE_TTL_SECONDS + 1) == ["192.0.2.11"]
+    assert probes.cam.state[g.STREAM_AVAILABLE] is True
+
+
+async def test_a_held_verdict_puts_the_flag_back(probes):
+    await probes.after(0)
+    probes.cam.state.pop(g.STREAM_AVAILABLE)
+    assert await probes.after(30) == []
+    assert probes.cam.state[g.STREAM_AVAILABLE] is True
+
+
+async def test_a_d4sh_that_failed_a_viewer_is_probed_again_once(probes):
+    await probes.after(0)
+    probes.relay._doubted.add(1)
+    assert await probes.after(30) == ["192.0.2.10"]
+    assert await probes.after(30) == []
+
+
+async def test_a_d4sh_that_stopped_serving_is_withdrawn_and_retried(probes, caplog):
+    await probes.after(0)
+    probes.relay._doubted.add(1)
+    probes.answer = False
+    await probes.after(30)
+    assert g.STREAM_AVAILABLE not in probes.cam.state
+    assert "restart the device" in caplog.text
+    assert await probes.after(30) == []
+    probes.answer = True
+    assert "192.0.2.10" in await probes.after(g.PROBE_RETRY_SECONDS)
+    assert probes.cam.state[g.STREAM_AVAILABLE] is True
+
+
+async def test_a_restarted_or_moved_d4sh_is_probed_again(probes):
+    probes.cam.state["runtime"] = 60
+    await probes.after(0)
+    probes.cam.state["runtime"] = 300_000
+    assert await probes.after(30) == []
+    # Above the uptime it was probed at, below the last one seen: a restart.
+    probes.cam.state["runtime"] = 90
+    assert await probes.after(30) == ["192.0.2.10"]
+    assert await probes.after(30) == []
+    probes.cam.state["ip"] = "192.0.2.99"
+    assert await probes.after(30) == ["192.0.2.99"]
+
+
+async def test_a_restart_noticed_while_watched_is_probed_later(probes):
+    probes.cam.state["runtime"] = 500
+    await probes.after(0)
+    assert probes.relay._try_claim(1, "live")
+    probes.cam.state["runtime"] = 10
+    assert await probes.after(30) == []
+    probes.relay._release(1)
+    assert await probes.after(30) == ["192.0.2.10"]
+
+
+@pytest.mark.parametrize("script,doubted", [
+    (["silent"] * 3, True),
+    # A tserver with no address space left: a header, then the end.
+    (["header"], True),
+    (["serve"], False),
+])
+async def test_the_relay_doubts_only_a_camera_that_failed_its_viewer(
+        fake_factory, script, doubted):
+    fake = await fake_factory(*script)
+    relay = await _relay(fake, _cam())
+    try:
+        reader, writer, _ = await _get(relay)
+        if doubted:
+            await _read_until_eof(reader)
+        else:
+            await reader.readexactly(len(FLV_BODY))
+        writer.close()
+        for _ in range(100):
+            if not relay.busy(_cam()):
+                break
+            await asyncio.sleep(0.02)
+        assert not relay.busy(_cam())
+        assert relay.doubted(_cam()) is doubted
+        relay.clear_doubt(_cam())
+        assert not relay.doubted(_cam())
+    finally:
+        await relay.stop()
 
 
 async def test_the_auto_candidate_looks_past_a_relay_url(tmp_path, monkeypatch):
