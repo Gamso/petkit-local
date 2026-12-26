@@ -1861,6 +1861,24 @@ table.tl-dbgt td:first-child {
 .modal-close {
   float: right;
 }
+.live-row {
+  align-items: center;
+  gap: 8px;
+}
+/* A button's own `display` would otherwise win over the attribute. */
+#live-again[hidden] {
+  display: none;
+}
+#live-video {
+  display: block;
+  width: 100%;
+  max-height: 70vh;
+  margin: 10px 0;
+  aspect-ratio: 16 / 10;
+  object-fit: contain;
+  background: #000;
+  border-radius: 10px;
+}
 
 /* ==== HELP ==== */
 /* Inline help: a `?` beside a label, and the popover it opens. The popover is

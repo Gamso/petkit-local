@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### New
+
+- **Watch a camera live from the panel** (issue #207, from upstream
+  alex-so-3/petkit-local#76). A **Watch live** button on a camera's page plays
+  it with sound, through the panel's own address, so there is no port to map
+  and it works behind a reverse proxy too. It needs Local Camera Streaming, as
+  every live view does. The camera is let go when the window is closed or the
+  tab is hidden.
+
 ### Fixed
 
 - **A YumShare Dual-Hopper 2's live view no longer dies after three or four

@@ -130,8 +130,20 @@ function observeLazyVideos() {
 // buttons carry only an INDEX into this, so no path is ever put in markup.
 let _VID = null; // {opts: [[label, relPath], …], pending: bool}
 let _GAL = null; // {list: [relPath, …], title, idx}
+let _ON_CLOSE = null; // what the modal's owner runs when it closes, if any
 
+// For a module that fills the modal itself (live.js). Whatever closes it — ✕,
+// the backdrop, another module — `onClose` runs once.
+function openModal(html, onClose) {
+  closeModal();
+  document.getElementById('modalBody').innerHTML = html;
+  document.getElementById('mediaModal').classList.remove('hidden');
+  _ON_CLOSE = onClose || null;
+}
 function closeModal() {
+  const onClose = _ON_CLOSE;
+  _ON_CLOSE = null;
+  if (onClose) onClose();
   document.getElementById('mediaModal').classList.add('hidden');
   document.getElementById('modalBody').innerHTML = '';
   _VID = null;
@@ -195,4 +207,4 @@ onAction('gal-step', el => {
   renderGallery();
 });
 
-export { mediaThumbs, observeLazyVideos, closeModal, _has };
+export { mediaThumbs, observeLazyVideos, openModal, closeModal, _has };
