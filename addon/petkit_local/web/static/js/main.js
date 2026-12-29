@@ -14,6 +14,7 @@
 //   devices    the device list, the pages of one device, the refresh scheduler
 //   overview   a device's first page: alerts, readings, daily actions, today
 //   entities   entityTable / controlRow — the rows a panel is built from
+//   sections   a device's settings, sorted by subject
 //   commands   the write path: a control becomes a POST (cf. ha/commands.py)
 //   schedules  the schedule editors, registered into the devices panel
 //   log        the live traffic log, and the devRun.log the device uploads
