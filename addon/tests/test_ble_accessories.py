@@ -22,7 +22,7 @@ import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
 from petkit_local.devices import payloads
-from petkit_local.devices.ble import BLERegistry, normalize_mac
+from petkit_local.devices.ble import BLEDevice, BLERegistry, normalize_mac
 from petkit_local.devices.registry import DeviceRegistry
 from petkit_local.http import appkeys as device_keys
 from petkit_local.http.server import create_app
@@ -50,7 +50,7 @@ async def _client(app):
 
 async def _pair(c, **over):
     body = {"ble_type": "w5", "petkit_id": 700, "mac": "AA:BB:CC:DD:EE:FF",
-            "secret": "s3cret", "interval": 240, "link_with": 10}
+            "secret": "s3cret", "link_with": 10}
     body.update(over)
     return await c.post("/api/ble", json=body)
 
@@ -107,6 +107,25 @@ async def test_the_wire_entry_is_exactly_the_five_keys_the_firmware_parses():
         entry = body["accessories"][0]["wire_entry"]
         assert set(entry) == {"id", "mac", "secret", "interval", "type"}
         assert entry["id"] == 700 and entry["type"] == 14  # 14 = W5, per localkit
+    finally:
+        await c.close()
+
+
+async def test_the_forms_pace_is_stored_and_pairing_again_without_one_keeps_it():
+    reg = DeviceRegistry()
+    reg.get_or_create(petkit_id=10, device_type="t5", serial_number="SN10")
+    app, reg, ble = _panel(reg=reg)
+    c = await _client(app)
+
+    async def paces(**over):
+        row = (await (await _pair(c, **over)).json())["accessories"][0]
+        return row["poll_every"], row["wire_entry"]["interval"]
+
+    try:
+        assert await paces() == (1800, 240)
+        assert await paces(poll_seconds=14400) == (14400, 240)
+        assert await paces(poll_seconds=0) == (14400, 240)
+        assert await paces(poll_seconds="junk", interval=60) == (14400, 240)
     finally:
         await c.close()
 
@@ -542,8 +561,6 @@ def test_the_captured_scan_types_are_the_captured_ones():
 def test_a_guessed_scan_type_says_it_is_guessed():
     """A wrong `type` fails silently at both ends, so the panel has to be able
     to show which accessories are running on an invented number."""
-    from petkit_local.devices.ble import BLEDevice
-
     assert BLEDevice(ble_type="ctw2", petkit_id=1).scan_type_is_guessed
     assert BLEDevice(ble_type="w4", petkit_id=1).scan_type_is_guessed
     assert not BLEDevice(ble_type="w5", petkit_id=1).scan_type_is_guessed
@@ -555,8 +572,6 @@ def test_a_guessed_scan_type_says_it_is_guessed():
 def test_the_owner_of_the_hardware_can_correct_the_guess():
     """The one person who can find out which value works is the one holding the
     fountain. An override beats waiting for a capture that may never come."""
-    from petkit_local.devices.ble import BLEDevice
-
     default = BLEDevice(ble_type="ctw2", petkit_id=1, mac="AABBCCDDEEFF")
     assert default.to_ble_list_entry()["type"] == 24
 
@@ -855,11 +870,42 @@ async def test_a_k3_is_never_asked_to_open_a_relay_session():
     assert bridge._client.sent == []
 
 
-async def test_the_interval_still_throttles():
-    bridge, reg, _ = _bridge_with("d4sh", interval=240)
-    await bridge._ble_relay._poll_ble_accessories(reg.get(10))
-    await bridge._ble_relay._poll_ble_accessories(reg.get(10))
-    assert len(bridge._client.sent) == 1
+async def _polls_after(bridge, reg, elapsed):
+    """Whether a poll goes out `elapsed` seconds after the last one."""
+    relay = bridge._ble_relay
+    relay._sessions.clear()             # the last session is long over
+    relay._ble_poll_ts[700] = time.time() - elapsed
+    before = len(bridge._client.sent)
+    await relay._poll_ble_accessories(reg.get(10))
+    return len(bridge._client.sent) > before
+
+
+async def test_the_default_pace_is_ours_and_not_the_wire_interval():
+    """Issue #213: PetKit's `interval: 240` was read as our own seconds, which
+    made some 280 Bluetooth sessions a day on a parent the cloud leaves alone."""
+    bridge, reg, ble = _bridge_with("d4sh", interval=240)
+    assert not await _polls_after(bridge, reg, 1795)
+    assert await _polls_after(bridge, reg, 1805)
+    assert ble.get(700).to_ble_list_entry()["interval"] == 240
+
+
+async def test_the_owners_pace_is_used_and_never_reaches_the_parent():
+    bridge, reg, ble = _bridge_with("d4sh", interval=240)
+    ble.register(petkit_id=700, poll_seconds=14400)
+    assert not await _polls_after(bridge, reg, 14395)
+    assert await _polls_after(bridge, reg, 14405)
+    assert ble.get(700).to_ble_list_entry()["interval"] == 240
+
+
+@pytest.mark.parametrize("stored, pace", [(240, 1800), (14400, 14400), (60, 60),
+                                          (0, 1800), (None, 1800)])
+def test_an_older_file_keeps_a_pace_the_owner_typed(stored, pace):
+    """`interval` did both jobs before `poll_seconds`: 240 was the default, and
+    anything else a pace in seconds that also went out to the parent."""
+    dev = BLEDevice.from_dict({"ble_type": "w5", "petkit_id": 700, "interval": stored})
+    assert (dev.poll_every, dev.interval) == (pace, 240)
+    again = BLEDevice.from_dict(dev.to_dict())
+    assert (again.poll_every, again.interval) == (pace, 240)
 
 
 async def test_the_session_is_closed_once_the_reading_is_in():
@@ -882,7 +928,6 @@ async def test_the_session_is_closed_once_the_reading_is_in():
 # silence and looks exactly like one that never arrived.
 
 def _paired_ctw3(**state):
-    from petkit_local.devices.ble import BLEDevice
     dev = BLEDevice(ble_type="ctw3", petkit_id=700, mac="AABBCCDDEEFF", link_with=10)
     dev.state = {"states": state}
     return dev
@@ -1019,7 +1064,7 @@ def test_a_key_that_is_not_writable_is_refused_not_guessed():
 def test_a_ctw3_key_is_refused_on_a_w5_and_the_other_way_round():
     """One dispatcher serves both families now, and a key that belongs to the
     other one has to be refused rather than half-recognised."""
-    from petkit_local.devices.ble import BLEDevice, Refused, ble_command_for
+    from petkit_local.devices.ble import Refused, ble_command_for
 
     w5 = BLEDevice(ble_type="w5", petkit_id=701, mac="AABBCCDDEEFF")
     w5.state = {"states": {"powerStatus": 1, "mode": 1}}
@@ -1126,8 +1171,6 @@ def test_every_writable_entity_has_a_frame_behind_it():
 # which is exactly why it is asserted rather than described.
 
 def _paired_w5(**state):
-    from petkit_local.devices.ble import BLEDevice
-
     dev = BLEDevice(ble_type="w5", petkit_id=701, mac="AABBCCDDEEFF", link_with=10)
     dev.state = {"states": state}
     return dev
@@ -1258,7 +1301,6 @@ async def test_an_accessory_remembers_when_it_last_spoke():
     assert stamped > 0
     # It has to survive a restart: an accessory reports only when polled, so a
     # freshly loaded registry would otherwise read "never" for minutes.
-    from petkit_local.devices.ble import BLEDevice
     assert BLEDevice.from_dict(ble.get(700).to_dict()).last_seen == stamped
 
 
@@ -1280,8 +1322,6 @@ def test_the_mac_goes_out_in_the_shape_the_cloud_uses():
     frame carries lowercase. Nothing says the parent compares case-sensitively,
     but nothing says it does not, and a MAC it will not match is a pairing that
     fails with no symptom."""
-    from petkit_local.devices.ble import BLEDevice
-
     dev = BLEDevice(ble_type="ctw3", petkit_id=1, mac="A4C138AABBCC")
     assert dev.mac == "A4C138AABBCC"          # stored, for matching
     assert dev.wire_mac == "a4c138aabbcc"     # sent
@@ -1680,7 +1720,6 @@ async def test_a_frame_that_decodes_to_nothing_is_still_heard():
     assert dev.last_heard > 0
     assert dev.last_seen == 0.0, "a 252 is not a reading"
 
-    from petkit_local.devices.ble import BLEDevice
     assert BLEDevice.from_dict(dev.to_dict()).last_heard == dev.last_heard
     # A record written before the field existed loads as "never heard".
     old = {k: v for k, v in dev.to_dict().items() if k != "last_heard"}
