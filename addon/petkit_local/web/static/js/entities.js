@@ -74,16 +74,18 @@ function secondsToClock(v) {
   return `${p(n / 3600)}:${p((n / 60) % 60)}:${p(n % 60)}`;
 }
 
-function controlRow(id, e, kind) {
+// `note` is a line under the name, for a list that has room for one.
+function controlRow(id, e, kind, note) {
   const k = kind ? ` data-kind="${esc(kind)}"` : '';
   const nm = esc(e.name) + (ENTITY_HELP[e.key] ? help(ENTITY_HELP[e.key]) : '');
+  const sub = note ? `<small>${esc(note)}</small>` : '';
   if (e.component === 'switch') {
     const on = e.value === 1 || e.value === true || e.value === '1';
     // A setting nobody has set and the device has not reported is unknown, not
     // off: several are deliberately never seeded (a seed would be pushed to the
     // device), and an unchecked box alone would claim a state nobody chose.
     const unknown = e.value === null || e.value === undefined;
-    return `<label class="ctrl"><span>${nm}${unknown ? ' <span class="mut">(unknown)</span>' : ''}</span>
+    return `<label class="ctrl"><span>${nm}${unknown ? ' <span class="mut">(unknown)</span>' : ''}${sub}</span>
       <span class="sw"><input type="checkbox" ${on ? 'checked' : ''} data-change="set-entity-switch" data-id="${esc(id)}" data-key="${esc(e.key)}"${k}><span class="sl"></span></span></label>`;
   }
   if (e.component === 'number') {
@@ -99,7 +101,7 @@ function controlRow(id, e, kind) {
           : '';
     const pending = PENDING_EDITS.get(editKey(id, e.key));
     const shown = pending !== undefined ? pending : (e.value ?? '');
-    return `<label class="ctrl"><span>${nm}${range}</span>
+    return `<label class="ctrl"><span>${nm}${range}${sub}</span>
       <span class="cn"><input type="number" class="${pending !== undefined ? 'dirty' : ''}" value="${esc(shown)}" min="${esc(e.min)}" max="${esc(e.max)}" step="${esc(e.step)}"
         data-input="entity-number" data-id="${esc(id)}" data-key="${esc(e.key)}" data-device-value="${esc(e.value ?? '')}">
       <button class="mini" data-action="set-entity-number" data-id="${esc(id)}" data-key="${esc(e.key)}"${k}>Set</button></span></label>`;
@@ -115,7 +117,7 @@ function controlRow(id, e, kind) {
     // `step` in SECONDS, and a minute by default: every value these fields have
     // ever carried is minute-aligned (13:00, 12:00, 08:15), so a seconds
     // spinner offered a precision the schedule does not have.
-    return `<label class="ctrl"><span>${nm}</span>
+    return `<label class="ctrl"><span>${nm}${sub}</span>
       <span class="cn"><input type="time" step="${esc(e.step || 60)}" class="${pending !== undefined ? 'dirty' : ''}" value="${esc(shown)}"
         data-input="entity-number" data-id="${esc(id)}" data-key="${esc(e.key)}" data-device-value="${esc(device)}">
       <button class="mini" data-action="set-entity-time" data-id="${esc(id)}" data-key="${esc(e.key)}"${k}>Set</button></span></label>`;
@@ -139,7 +141,7 @@ function controlRow(id, e, kind) {
     (e.options || [])
       .map((o, idx) => `<option ${idx === sel ? 'selected' : ''}>${esc(o)}</option>`)
       .join('');
-  return `<label class="ctrl"><span>${nm}</span>
+  return `<label class="ctrl"><span>${nm}${sub}</span>
     <span class="cn"><select data-change="set-entity-select" data-id="${esc(id)}" data-key="${esc(e.key)}"${k}>${opts}</select></span></label>`;
 }
 

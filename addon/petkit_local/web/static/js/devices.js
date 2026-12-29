@@ -2,6 +2,7 @@ import { api, esc, toast, relTime, copyText } from './core.js';
 import { onAction, onChange, onToggle, renderSection } from './delegate.js';
 import { help } from './help.js';
 import { SHOW_ALL, entityTable, controlRow } from './entities.js';
+import { sectionCards } from './sections.js';
 import { DEVLOG_REASONS } from './log.js';
 import { icon } from './icons.js';
 import { parts, onRoute, go } from './route.js';
@@ -405,11 +406,12 @@ function accBody(a, page) {
           .join('')}</div></fieldset>${note}</div>`
       : '';
   if (page === 'settings')
-    return `${card(
-      'Timings',
-      tuning,
-      '<p class="sub" style="margin:8px 0 0">Settings travel as one block, so a change needs a reading first — before the accessory has reported, a write is refused rather than guessed at.</p>',
-    )}
+    return `<fieldset ${a.reachable ? '' : 'disabled'}>${sectionCards(tuning, { id: a.petkit_id }, 'ble')}</fieldset>
+    ${
+      tuning.length
+        ? '<p class="sub">Settings travel as one block, so a change needs a reading first — before the accessory has reported, a write is refused rather than guessed at.</p>'
+        : ''
+    }
     ${a.modelInfo ? modelCard(a.modelInfo, a.petkit_id, 'ble') : ''}
     ${accEdit(a)}`;
   if (page === 'advanced')
@@ -952,23 +954,18 @@ function renderPanelBody(d, page) {
   const unrouted = ents.filter(e => !section(e));
   const hbAgo = d.last_heartbeat ? relTime(d.last_heartbeat) : 'never';
   if (page === 'settings')
-    return `${
-      controls.length
-        ? `<div class="card"><h3>Controls</h3>
-    <div class="ctrls">${controls.map(e => controlRow(d.id, e)).join('')}</div></div>`
-        : ''
-    }
-
-  ${
-    d.is_camera && d.capInfo
-      ? `<div class="card"><h3>Media Capabilities${help(
-          "Turns the upload off at the source: the device stops sending that media type at all, so there is nothing to prune and no bandwidth spent. Takes effect on the device's next STS poll.",
-        )}</h3>
-    <div class="ctrls">${Object.entries(d.capInfo.capabilities)
-      .map(([ct, on]) => capRow(d.id, ct, on))
-      .join('')}</div></div>`
-      : ''
-  }
+    return `${sectionCards(controls, d, undefined, {
+      // The uploads are a setting of ours, not the device's, with their own route.
+      'What it records': d.is_camera &&
+        d.capInfo && {
+          help: help(
+            'Recordings, snapshots, highlights and motion clips are turned off at the source: the device stops sending that media type at all, so there is nothing to prune and no bandwidth spent. Takes effect the next time it asks where to upload.',
+          ),
+          rows: Object.entries(d.capInfo.capabilities)
+            .map(([ct, on]) => capRow(d.id, ct, on))
+            .join(''),
+        },
+    })}
 
   ${d.modelInfo ? modelCard(d.modelInfo, d.id) : ''}
 

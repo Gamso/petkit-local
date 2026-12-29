@@ -1024,6 +1024,42 @@ a.dev-add,
   margin: 0;
   flex: none;
 }
+/* A device's settings: one line each, what it does under its name, the control at
+   the end. Those that only matter with the one above are set in under it. */
+.setlist .ctrl {
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  padding: 11px 0;
+}
+.setlist > :first-child,
+.setlist > :first-child.ctrl {
+  border-top: 0;
+  padding-top: 0;
+}
+.setlist > :last-child {
+  padding-bottom: 0;
+}
+.setlist .ctrl > span:first-child {
+  font-size: 14px;
+  min-width: 0;
+}
+.setlist .ctrl > .sw,
+.setlist .ctrl > .cn {
+  flex: none;
+}
+.setlist .ctrl small {
+  display: block;
+  margin-top: 2px;
+  color: var(--mut);
+  font-size: 12px;
+}
+.setlist .under {
+  margin-left: 8px;
+  padding-left: 14px;
+  border-left: 2px solid var(--line);
+}
 /* ==== AI / PETS ==== */
 .newpet {
   display: grid;

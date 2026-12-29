@@ -39,6 +39,10 @@
 - **Settings come one section at a time** (issue #230): PetKit cloud, Phone app
   access, Recordings, Import configuration and Server. What only matters in
   proxy mode is folded until it is on.
+- **A device's settings are sorted by subject** (issue #239): meals, cleaning,
+  water, sounds, camera, what it detects and records, buttons and lights. A line
+  under a name says what it does where the name is not enough, and a setting
+  that only matters with another sits under it.
 - **Add a device works on a panel without HTTPS** (issue #230). It now starts with
   a choice: this browser, or one command to run on any computer with Bluetooth
   near the device. The page writes the command and has the script to download.
