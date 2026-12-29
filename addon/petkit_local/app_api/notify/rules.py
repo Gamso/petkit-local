@@ -157,8 +157,8 @@ def from_event(row: Mapping[str, Any], pet_name: str | None = None) -> Notificat
 
     if codes.is_feed_done(code):
         label = decode.event_label(event_type, content, device_type)
-        # A feed that says nothing about its outcome is taken as served.
-        outcome = codes.feed_result(content) or 0
+        result = to_int(content.get("result"), None)
+        outcome = codes.feed_result(content) if result is not None else 0
         if outcome == 0:
             return Notification(kind=KIND_FEED_SERVED, title="Meal served",
                                 message=_clip(f"{device}: {label}."), priority=PRIORITY_LOW,
