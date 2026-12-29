@@ -37,6 +37,9 @@
   they ate, drank, used the litter box or were served. A mark opens its event.
   Animals that only walked past a camera, most of a busy day, share one
   line at the end of the list; the "Pet" filter still lists them.
+- **A meal that put out nothing is no longer called completed** (issue #244). A YumShare
+  Dual-Hopper 2 can end one normally with no food in the bowl. It is now a
+  failed meal, in the panel, in the app and in the app's notifications.
 - **A Dual-Hopper's meal says how many portions it put out**, per hopper, in the
   Timeline. One that stopped short reads "Feeding incomplete (result 9)", not
   "Feeding result 9".
@@ -71,9 +74,6 @@
 
 ### Fixed
 
-- **A meal that put out nothing is no longer called completed** (issue #244). A YumShare
-  Dual-Hopper 2 can end one normally with no food in the bowl. It is now a
-  failed meal, in the panel, in the app and in the app's notifications.
 - **Last Visit is no longer forgotten at a restart.** A litter box said nothing
   until the next visit, which can be days away for a cat that goes outside.
 
