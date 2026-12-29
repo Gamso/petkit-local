@@ -7,6 +7,7 @@ tolerates tasks that already died, and nothing that writes to the event store
 is still running when it closes.
 """
 import asyncio
+import json
 import logging
 import pathlib
 import re
@@ -21,7 +22,7 @@ from petkit_local.events.normalize import visit_day_key
 from petkit_local.http.proxy import close_proxy_session, get_proxy_session
 from petkit_local.http.server import create_app
 from petkit_local.http.appkeys import BACKGROUND_TASKS
-from petkit_local.main.lifecycle import (_seed_feed_state, _seed_last_visits,
+from petkit_local.main.lifecycle import (_seed_feed_state, _seed_last_events,
                                          _seed_visit_counts, _spawn, _stop_tasks)
 
 CONFIG = {
@@ -500,28 +501,68 @@ async def test_only_feeders_are_seeded_and_a_failing_store_does_not_stop_startup
     assert "feedState" not in feeder.state and "lastFeed" not in feeder.state
 
 
-# --- seeding Last Visit across a restart ---------------------------------------
+# --- seeding what only an event says across a restart ---------------------------
 
-class _FakeVisitStore:
-    def __init__(self, last=None, raises=False):
-        self.last, self.raises = last, raises
+class _FakeEventStore:
+    """The newest row for each event_type it holds."""
 
-    async def device_last_visit_ts(self, device_id, device_type):
+    def __init__(self, rows=(), raises=False):
+        self.rows, self.raises = rows, raises
+
+    async def device_last_event(self, device_id, types):
         if self.raises:
             raise SQLAlchemyError("db is gone")
-        return self.last
+        return next((r for r in self.rows if r["event_type"] in types), None)
 
 
-async def test_a_restart_restores_the_last_visit_of_every_litter_box():
-    boxes = [Device(petkit_id=i, device_type=t, serial_number="SN")
-             for i, t in ((1, "t4"), (2, "t5"), (3, "d4sh"))]
-    await _seed_last_visits(_FakeRegistry(boxes), _FakeVisitStore(1_700_000_000.0))
-    assert [b.state.get("lastVisit") for b in boxes] == \
-        ["2023-11-14T22:13:20+00:00"] * 2 + [None], "a feeder has no visits"
+class _FakePets:
+    async def get(self, pet_id):
+        return {"name": "Mruczek"} if pet_id == 1 else None
 
 
-async def test_a_box_never_used_has_no_last_visit_and_a_dead_store_is_not_fatal():
-    box = Device(petkit_id=1, device_type="t4", serial_number="SN")
-    await _seed_last_visits(_FakeRegistry([box]), _FakeVisitStore(None))
-    await _seed_last_visits(_FakeRegistry([box]), _FakeVisitStore(raises=True))
-    assert "lastVisit" not in box.state
+def _stored(event_type, kind, ts, content, pet_id=None):
+    return {"event_type": event_type, "event_kind": kind, "ts": ts,
+            "content_json": json.dumps(content), "pet_id": pet_id}
+
+
+async def _seeded(device_type, *rows, raises=False):
+    box = Device(petkit_id=1, device_type=device_type, serial_number="SN")
+    await _seed_last_events(_FakeRegistry([box]), _FakeEventStore(rows, raises), _FakePets())
+    return box.state
+
+
+async def test_a_restart_restores_what_only_events_say_about_a_litter_box():
+    state = await _seeded("t4",
+                          _stored("pet_out", "toilet_visit", 1_700_000_000.0,
+                                  {"pet_weight": 3900}, pet_id=1),
+                          _stored("clean_over", "cleaning", 1_700_000_100.0, {"result": 0}))
+    assert (state["lastVisit"], state["lastPet"], state["petWeight"], state["lastClean"]) == \
+        ("2023-11-14T22:13:20+00:00", "Mruczek", 3900, "2023-11-14T22:15:00+00:00")
+    # A count is not a "last time": `_seed_visit_counts` owns it.
+    assert "usedTimes" not in state
+
+
+async def test_the_http_codes_are_read_per_category():
+    """`5` ends a cleaning on a litter box and starts a meal on a feeder."""
+    five = _stored("5", "cleaning", 1_700_000_000.0, {"result": 0})
+    assert "lastClean" in await _seeded("t5", five)
+    assert not await _seeded("d4sh", five)
+
+
+async def test_a_deodorizing_is_not_a_cleaning():
+    assert not await _seeded("t4", _stored("spray_over", "cleaning", 1.7e9, {"result": 0}))
+
+
+async def test_a_fountains_deep_clean_comes_back_with_its_result():
+    state = await _seeded("w7h", _stored("disinfect_over", "cleaning", 1.7e9, {"result": 2}))
+    assert state["lastDeepClean"] and state["lastDeepCleanResult"] == 2
+
+
+async def test_a_visit_nobody_could_name_has_no_pet():
+    state = await _seeded("t4", _stored("pet_out", "toilet_visit", 1.7e9, {}))
+    assert state["lastPet"] is None and "petWeight" not in state
+
+
+async def test_a_box_never_used_says_nothing_and_a_dead_store_is_not_fatal():
+    assert not await _seeded("t4")
+    assert not await _seeded("t4", raises=True)

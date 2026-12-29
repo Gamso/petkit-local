@@ -524,6 +524,60 @@ def _apply_t4_calibration_event(device: Device, event_type: str, content: dict,
     _clear_completed_t4_calibration(device)
 
 
+def _remembered_as(code: codes.EventCode) -> str | None:
+    """Which "last time it happened" this event is: "clean", "deep clean", "visit"."""
+    if code.kind == codes.KIND_CLEANING and code.role == codes.ROLE_DONE:
+        if code.done_word in _CLEAN_DONE_WORDS:
+            return "clean"
+        if code.done_word == codes.DEEP_CLEAN_DONE_WORD:
+            return "deep clean"
+    elif code.kind == codes.KIND_TOILET and code.role == codes.ROLE_VISIT_SUMMARY:
+        return "visit"
+    return None
+
+
+def _remember_last(device: Device, code: codes.EventCode, content: dict, when: str) -> None:
+    """Date the last clean, deep clean or visit from one event, live or stored."""
+    what = _remembered_as(code)
+    if what == "clean":
+        device.state["lastClean"] = when
+    elif what == "deep clean":
+        # Only this event says how a deep clean ended. The raw int is kept
+        # and the sensor decodes it (`codes.FOUNTAIN_W7H_DISINFECT_RESULTS`),
+        # so an unmapped code still shows. Junk or missing -> None, never a
+        # stale result beside a fresh timestamp.
+        device.state["lastDeepClean"] = when
+        device.state["lastDeepCleanResult"] = to_int(content.get("result"), None)
+    elif what == "visit":
+        device.state["lastVisit"] = when
+        # Weight rides in the content, never in params or the state block.
+        weight = to_float(content.get("pet_weight", content.get("petWeight")), None)
+        if weight is not None:
+            device.state["petWeight"] = weight
+
+
+def remembered_event_types(device_type: str) -> dict[str, list[str]]:
+    """The raw event_types behind each "last time it happened" on this model."""
+    out: dict[str, list[str]] = {}
+    for key, code in sorted(codes.codes_for(device_type).items()):
+        what = _remembered_as(code)
+        if what is not None:
+            out.setdefault(what, []).append(key)
+    return out
+
+
+def seed_last_event(device: Device, event_type: str, content: dict, ts: float) -> None:
+    """Restore what `event_type`, the newest of its sort on record, left behind.
+
+    `Device.to_dict` excludes `state`, so a restart blanks these until the next
+    clean or visit. Read by the live branch's own rule, counters excepted.
+    """
+    code = codes.lookup(event_type, device.device_type)
+    if code is not None:
+        _remember_last(device, code, content,
+                       datetime.fromtimestamp(ts, timezone.utc).isoformat())
+
+
 def apply_derived_state(device: Device, event_type: str, content: dict, *,
                         event_time: Any = None) -> None:
     """Fold into `device.state` the values that only an EVENT ever carries.
@@ -545,23 +599,9 @@ def apply_derived_state(device: Device, event_type: str, content: dict, *,
 
     _apply_t4_calibration_event(device, event_type, content, event_time)
 
-    if code.kind == codes.KIND_CLEANING and code.role == codes.ROLE_DONE:
-        if code.done_word in _CLEAN_DONE_WORDS:
-            device.state["lastClean"] = _now_iso()
-        elif code.done_word == codes.DEEP_CLEAN_DONE_WORD:
-            # Only this event says how a deep clean ended. The raw int is kept
-            # and the sensor decodes it (`codes.FOUNTAIN_W7H_DISINFECT_RESULTS`),
-            # so an unmapped code still shows. Junk or missing -> None, never a
-            # stale result beside a fresh timestamp.
-            device.state["lastDeepClean"] = _now_iso()
-            device.state["lastDeepCleanResult"] = to_int(content.get("result"), None)
+    _remember_last(device, code, content, _now_iso())
 
-    elif code.kind == codes.KIND_TOILET and code.role == codes.ROLE_VISIT_SUMMARY:
-        device.state["lastVisit"] = _now_iso()
-        # Weight rides in the content, never in params or the state block.
-        weight = to_float(content.get("pet_weight", content.get("petWeight")), None)
-        if weight is not None:
-            device.state["petWeight"] = weight
+    if code.kind == codes.KIND_TOILET and code.role == codes.ROLE_VISIT_SUMMARY:
         _accumulate_visit_count(device, content)
 
     elif codes.is_feed_done(code):

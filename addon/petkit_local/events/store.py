@@ -1178,14 +1178,21 @@ class EventStore:
         """
         return await self._device_last_ts(device_id, codes.feed_done_event_types(device_type))
 
-    async def device_last_visit_ts(self, device_id: int, device_type: str) -> float | None:
-        """When this box was last used, today or not; None if never.
+    async def device_last_event(self, device_id: int, types: list[str]) -> dict[str, Any] | None:
+        """This device's newest event of these types, today's or not.
 
-        Backs Last Visit across a restart. Pets that go outside leave a box
-        unused for days, so its last visit is often older than the add-on's
-        last start.
+        Backs Last Visit, Last Cleaned and what goes with them across a restart
+        (`main/lifecycle.py::_seed_last_events`).
         """
-        return await self._device_last_ts(device_id, codes.visit_summary_event_types(device_type))
+        if not types:
+            return None
+        async with self._read() as session:
+            obj = await session.scalar(
+                select(Event)
+                .where(Event.device_id == device_id, Event.event_type.in_(types))
+                .order_by(Event.ts.desc())
+                .limit(1))
+            return obj.as_dict() if obj else None
 
     async def _device_last_ts(self, device_id: int, types: list[str]) -> float | None:
         if not types:

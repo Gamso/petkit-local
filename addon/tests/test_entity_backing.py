@@ -402,9 +402,13 @@ def test_the_runtime_derived_allowlist_stays_honest():
     from petkit_local.events.ingest import apply_derived_state
     from petkit_local.ha.publisher import HAPublisher
 
+    from petkit_local.events.normalize import _remember_last
+
     src = inspect.getsource(apply_derived_state)
+    assert "_remember_last(" in src
+    src += inspect.getsource(_remember_last)
     for key in ("lastClean", "lastVisit", "lastFeed", "petWeight"):
-        assert key in src, f"{key} is exempted but apply_derived_state no longer writes it"
+        assert key in src, f"{key} is exempted but no event writes it any more"
     assert "lastClipPath" in inspect.getsource(HAPublisher.publish_media_ready)
     assert "streamUrl" in inspect.getsource(HAPublisher._build_state)
     from petkit_local.ai.pets import PetRegistry
