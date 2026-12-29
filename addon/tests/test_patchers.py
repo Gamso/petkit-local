@@ -2,6 +2,9 @@
 and the unified app_init.sh wrapper generator."""
 import json
 import os
+from types import SimpleNamespace
+
+import pytest
 
 from petkit_local.devices.base import Device
 from petkit_local.patchers.common import (
@@ -190,6 +193,27 @@ def test_wrapper_camera_never_uses_a_shell_placeholder():
     agora_mount = next(l for l in w.split("\n") if "mount --bind" in l and "agora" in l)
     assert not agora_mount.rstrip().endswith(".sh")
     assert "fake_daemon" not in w
+
+
+def _feeder(device_type="d4sh", store="/opt"):
+    return SimpleNamespace(device_type=device_type,
+                           config={"patch_storage_dir": store})
+
+
+def test_a_dual_hopper_2_restarts_its_camera_program_before_memory_runs_out():
+    w = generate_app_init_wrapper({"camera"}, _feeder())
+    assert "cam 2500000" in w
+    assert w.index("cam 2500000") < w.index(". /app/script/app_init.sh")
+
+
+@pytest.mark.parametrize("active, device", [
+    ({"talk"}, _feeder()),                     # no local camera
+    ({"camera"}, _feeder(store="/system")),    # the first Dual-Hopper (Ingenic)
+    ({"camera"}, _feeder("t5", "/system")),
+    ({"camera"}, None),
+])
+def test_no_other_device_gets_the_camera_restart_loop(active, device):
+    assert "cam()" not in generate_app_init_wrapper(active, device)
 
 
 def test_wrapper_talk_only():

@@ -604,6 +604,76 @@ PRE_INIT_BLOCKS = {
     ),
 }
 
+#: Address space, in kB, past which `camera_guard` restarts tserver. It maps
+#: 8 MB per connection and never unmaps it (issue #201): 13,668 kB freshly
+#: booted, 46,656 kB after 4 connections, 3.0 GB once it answered with no
+#: video. 2.5 GB leaves it some sixty connections, so the check below can be
+#: slow and still come first.
+CAMERA_GUARD_LIMIT_KB = 2_500_000
+#: Seconds between two looks. Each is one read of every /proc/N/status.
+CAMERA_GUARD_SECONDS = 300
+
+
+def camera_guard(limit_kb: int = CAMERA_GUARD_LIMIT_KB,
+                 every: int = CAMERA_GUARD_SECONDS,
+                 bin_dir: str = "/app/bin") -> str:
+    """The boot-time loop that restarts tserver before it runs out of memory.
+
+    Shell builtins, `kill` and `sleep` only: nothing here depends on which
+    applets a firmware's busybox was built with.
+
+    The loop starts the new tserver ITSELF, at once. Leaving that to PetKit's
+    watchdog is not an option: seen on a Dual-Hopper 2 (issue #122), it answers
+    a killed tserver by rebooting the whole feeder. SIGTERM does not stop
+    tserver, hence -9, and by hand it only starts with /soc/lib on the library
+    path (`libssl.so.1.0.0`).
+
+    It launches before it looks, because a process just killed can still be
+    listed for an instant; and it launches again every 2 s, for up to a minute,
+    in case port 80 was not free yet.
+    """
+    return f"""\
+# Local camera: restart tserver before it runs out of address space
+(
+cam() {{
+  for s in /proc/[0-9]*/status; do
+    n= v=0
+    while read -r k a _; do
+      case "$k" in Name:) n=$a ;; VmSize:) v=$a; break ;; esac
+    done 2>/dev/null <"$s"
+    if [ "$n" = agora ] && [ "$v" -gt "$1" ]; then
+      p=${{s#/proc/}}; p=${{p%/status}}
+      return 0
+    fi
+  done
+  return 1
+}}
+while sleep {every}; do
+  cam {limit_kb} || continue
+  cd {bin_dir} || continue
+  kill -9 "$p"
+  i=0
+  while [ $i -lt 30 ]; do
+    LD_LIBRARY_PATH=/soc/usr/lib:/soc/lib:/app/bin:/app/lib:/alg ./agora &
+    sleep 2
+    cam 0 && break
+    i=$((i+1))
+  done
+done
+) >/dev/null 2>&1 &
+"""
+
+
+def needs_camera_guard(device: Device | None) -> bool:
+    """Whether this device's tserver is the one seen to run out of memory.
+
+    A Dual-Hopper 2 only: `d4sh` on the Axera layout. The first Dual-Hopper is
+    a `d4sh` too, but an Ingenic one, whose tserver was never measured.
+    """
+    return (device is not None and device.device_type.lower() == "d4sh"
+            and uses_opt_boot(device))
+
+
 def generate_app_init_wrapper(active_patchers: set[str],
                               device: Device | None = None) -> str:
     """Generate the app_init.sh wrapper for the given set of active
@@ -625,6 +695,8 @@ def generate_app_init_wrapper(active_patchers: set[str],
     for pid in ("mqtt", "cloud", "cacert", "camera"):
         if pid in active_patchers and pid in BIND_MOUNT_TEMPLATES:
             lines.append(BIND_MOUNT_TEMPLATES[pid].format(store=store))
+    if "camera" in active_patchers and needs_camera_guard(device):
+        lines.append(camera_guard())
     lines.append(WRAPPER_FOOTER)
     return "".join(lines)
 
