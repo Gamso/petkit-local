@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.7.0 — 2026-12-29
 
 ### New
 
@@ -22,7 +22,6 @@
   tab does from a command line, for a panel on plain HTTP or a server with no
   screen. The file can be copied alone to the computer that has Bluetooth; see
   "Without a browser" in the documentation.
-
 - **Edit a paired Bluetooth accessory** (issue #217). Its page in the panel
   has an **Edit** section to change the device that relays it, its Bluetooth
   address, its secret, its label, its poll interval or its scan type. Until now
@@ -38,7 +37,6 @@
   restarts or changes address, and when the live view fails. Measured on a D4SH
   (fw 916). Each live view still costs one connection. Meal videos were never
   affected.
-
 - **"Raw parsed state JSON" on a Bluetooth accessory's page stays open.** It
   closed again as soon as it was opened.
 
@@ -59,8 +57,8 @@
   pace in seconds: some 280 Bluetooth sessions a day for the litter box or
   feeder relaying it, where PetKit's cloud asked for 7 in 8 days and a T4 opens
   one by itself about every 4 hours. The device is still sent 240. The pace is
-  **Poll interval**, under **Advanced** where an accessory is paired; one you
-  had already changed is kept.
+  **Poll interval**, under **Edit** on the accessory's page; one you had
+  already changed is kept.
 - **go2rtc, the camera relay in the image, goes from 1.9.14 to 1.11.0** (issue
   #205, from upstream alex-so-3/petkit-local#74), with two changes of its own
   followed here. It now gives up on a camera silent for 5 seconds, less than a
