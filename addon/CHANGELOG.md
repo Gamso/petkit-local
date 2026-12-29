@@ -44,6 +44,10 @@
   it changed over 30 days, what it did today, and its face photos with one line
   saying whether the devices accepted them. Recognition settings, adding a pet
   and the import from PetKit are below.
+- **A fault says what it means and what to try** (issue #237), on the device's
+  first page and in the Timeline: on a Pura Max, "The waste bin is not in place.
+  Push the waste bin all the way in." where the panel said "hallB". A fault
+  nobody has identified keeps the device's own name for it.
 - **Maintenance is shorter to read** (issue #228). A patch is one line, saying what
   it is for and whether it is active, with its details to unfold. Live traffic
   shows one line per thing that happened instead of one per request, with filters

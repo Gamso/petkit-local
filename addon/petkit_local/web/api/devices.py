@@ -20,7 +20,7 @@ from petkit_local.devices.base import (
     GENERATION_KEY, GENERATION_LEARNED_KEY, Device, learned_generations,
     resolve_generation,
 )
-from petkit_local.events import codes
+from petkit_local.events import codes, decode
 from petkit_local.ha.categories import get_entities_for_device
 from petkit_local.ha.discern_nudge import nudge_now
 from petkit_local.ha.commands import (
@@ -203,7 +203,7 @@ def _log_settings_view(d: Device, request: web.Request) -> dict[str, Any]:
 async def api_device_detail(request: web.Request) -> web.Response:
     """Everything the device detail view needs, in one object.
 
-    A `_device_summary` plus `state`, `settings`, `config`, `diag`, `entities`,
+    A `_device_summary` plus `state`, `faults`, `settings`, `config`, `diag`, `entities`,
     `actions`, and the three sidecar views (`capInfo`, `logInfo`, `aiInfo`) that
     the panel would otherwise have to fetch separately — one panel refresh is
     one request, which matters now that there is a panel per device refreshing
@@ -224,6 +224,9 @@ async def api_device_detail(request: web.Request) -> web.Response:
     detail = _device_summary(d, ble, hub, request.app.get(MQTT_BROKER))
     detail.update({
         "state": d.state,
+        # The faults it reports now, said for a person. The phone app has its
+        # own words for them, keyed on the state's `errorFlags`.
+        "faults": decode.fault_view(d.state.get("errorFlags"), d.device_type),
         "settings": d.config.get("settings", {}),
         "config": {k: v for k, v in d.config.items() if k != "settings"},
         "diag": hub.diag(d.petkit_id),

@@ -620,13 +620,37 @@ def summary_bits(event_type: str | None,
     return bits
 
 
+def fault_view(flags: Any, device_type: str | None) -> list[dict[str, str]]:
+    """A device's faults for the panel: `{flag, text, advice}` each.
+
+    `text` is a sentence on its own. A flag nobody can name stays the device's
+    own word, which is what there is to search for.
+    """
+    out = []
+    for flag in codes.error_flag_names(flags):
+        if flag == codes.ERR_BIN_FULL:
+            continue
+        known = codes.fault_help(flag, device_type)
+        text = known.cause or ERR_TEXT.get(flag) or codes.error_flag_label(flag, device_type)
+        # A bare wire name keeps its case: `hallD` is not a word.
+        out.append({"flag": flag, "text": text if text == flag else _capitalise(text),
+                    "advice": known.advice})
+    return out
+
+
 # --- label building --------------------------------------------------------
 
 def event_label(event_type: str | None,
                 content: dict[str, Any] | None = None,
                 device_type: str | None = None,
-                state: dict[str, Any] | None = None) -> str:
+                state: dict[str, Any] | None = None,
+                plain: bool = False) -> str:
     """The human label for one event, as specific as its content allows.
+
+    `plain` names the part behind a fault instead of its sensor ("the waste bin
+    is not in place" for "hall sensor (B)"), where that is known. For the panel
+    only: the phone app TRANSLATES the default wording by matching it, so the
+    app API and everything stored must keep it.
 
     `device_type` disambiguates the HTTP namespace, whose numeric codes mean
     different things per device category -- pass it whenever you have it.
@@ -657,6 +681,7 @@ def event_label(event_type: str | None,
         base = f"Event {raw_type}" if raw_type else "Event"
         return _with_cause(base, content)
 
+    parts = device_type if plain else None
     label = code.label
     result = to_int((content or {}).get("result"), None)
     noun = _directional_noun(code, state) or code.done_word
@@ -693,7 +718,7 @@ def event_label(event_type: str | None,
     # aborts LATCHES `cycM`, so "aborted (water not hot enough)" also carrying
     # "circulation pump fault" would name the consequence as a second cause.
     flag_family = device_type if code.kind == codes.KIND_ERROR else None
-    return _with_cause(_capitalise(label), content, flag_family)
+    return _with_cause(_capitalise(label), content, flag_family, parts)
 
 
 def _directional_noun(code: codes.EventCode,
@@ -713,8 +738,11 @@ def _directional_noun(code: codes.EventCode,
 
 
 def _with_cause(label: str, content: dict[str, Any] | None,
-                device_type: str | None = None) -> str:
+                device_type: str | None = None,
+                parts: str | None = None) -> str:
     """Append the device-named failure cause, when there is one we can name.
+
+    `parts` is the family to name an open or missing part for, first of all.
 
     Only a RECOGNISED cause reaches the label. An integer `err` decodes to
     something like "code 256 (0x100)", and every captured code-4 carried
@@ -731,6 +759,10 @@ def _with_cause(label: str, content: dict[str, Any] | None,
     error events only.
     """
     raw = (content or {}).get("err")
+    if parts and isinstance(raw, str):
+        named = codes.fault_help(raw.strip(), parts).cause
+        if named:
+            return _capitalise(f"{label} - {named}")
     cause, grade = decode_err(raw)
     if cause and grade == UNKNOWN and isinstance(raw, str):
         flag = raw.strip()
