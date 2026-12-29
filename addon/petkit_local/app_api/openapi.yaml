@@ -2099,7 +2099,7 @@ components:
           type: [string, "null"]
           description: >-
             What the button really does, in English, where its name promises more
-            (`food_replenished` only acknowledges the food-low alert). Null for most
+            (`food_replenished` serves food from an empty hopper). Null for most
             actions. Show it beside the button; translate it by `key` like the name.
 
     ActionRequest:
