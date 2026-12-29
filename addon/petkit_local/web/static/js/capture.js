@@ -12,7 +12,7 @@ async function loadCapture() {
     v.innerHTML =
       '<h3>Capture is off</h3>' +
       what +
-      '<p class="sub">Turn <b>Traffic capture</b> on in <a data-action="goto-tab" data-tab="setup">Setup → Settings</a> to start recording to <code>' +
+      '<p class="sub">Turn <b>Traffic capture</b> on in <a data-action="goto-tab" data-tab="setup">Settings</a> to start recording to <code>' +
       esc(c.dir || '/data/capture') +
       '</code>. It applies immediately — there is no configuration option and no restart.</p>';
     return;

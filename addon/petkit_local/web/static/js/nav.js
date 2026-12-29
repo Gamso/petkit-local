@@ -1,4 +1,5 @@
 import { onAction } from './delegate.js';
+import { onRoute, go } from './route.js';
 import { loadDevices } from './devices.js';
 import { loadDeviceLogs } from './log.js';
 import { loadCapture } from './capture.js';
@@ -8,31 +9,38 @@ import { loadProvision } from './provision.js';
 import { loadTimeline } from './timeline.js';
 import { loadPets } from './pets.js';
 
-document.querySelectorAll('nav button').forEach(b =>
-  b.addEventListener('click', () => {
-    document.querySelectorAll('nav button').forEach(x => {
-      x.classList.remove('on');
-      x.setAttribute('aria-selected', 'false');
-    });
-    b.classList.add('on');
-    b.setAttribute('aria-selected', 'true');
-    ['devices', 'timeline', 'pets', 'provision', 'log', 'capture', 'patchers', 'setup'].forEach(t =>
-      document.getElementById('tab-' + t).classList.toggle('hidden', t !== b.dataset.tab),
-    );
-    // Devices needs an entry now: refreshes are skipped while the tab is
-    // hidden, so coming back to it has to repaint rather than wait for a tick.
-    if (b.dataset.tab === 'devices') loadDevices();
-    if (b.dataset.tab === 'log') loadDeviceLogs();
-    if (b.dataset.tab === 'capture') loadCapture();
-    if (b.dataset.tab === 'patchers') loadPatchers();
-    if (b.dataset.tab === 'setup') loadSetup();
-    if (b.dataset.tab === 'provision') loadProvision();
-    if (b.dataset.tab === 'timeline') loadTimeline();
-    if (b.dataset.tab === 'pets') loadPets();
-  }),
-);
+// Every page of the panel, and what refreshes it when it is shown.
+const PAGES = {
+  devices: loadDevices,
+  timeline: loadTimeline,
+  pets: loadPets,
+  provision: loadProvision,
+  patchers: loadPatchers,
+  log: loadDeviceLogs,
+  capture: loadCapture,
+  setup: loadSetup,
+};
+// Five entries in the bar for eight pages: these are reached from another one,
+// whose entry stays lit. The technical pages share one, with a row of their own.
+const UNDER = { provision: 'devices', log: 'patchers', capture: 'patchers' };
 
-function gotoTab(t) {
-  document.querySelector('nav button[data-tab="' + t + '"]').click();
-}
-onAction('goto-tab', el => gotoTab(el.dataset.tab));
+let shown = '';
+onRoute(([first]) => {
+  const page = PAGES[first] ? first : 'devices';
+  const entry = UNDER[page] || page;
+  document.querySelectorAll('#mainNav a, #toolNav a').forEach(a => {
+    const on = a.dataset.tab === entry || a.dataset.tab === page;
+    a.classList.toggle('on', on);
+    if (on) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  });
+  document.getElementById('toolNav').classList.toggle('hidden', entry !== 'patchers');
+  for (const t of Object.keys(PAGES))
+    document.getElementById('tab-' + t).classList.toggle('hidden', t !== page);
+  // Moving between two devices is not opening the tab: `devices.js` draws that.
+  if (page !== shown || page !== 'devices') PAGES[page]();
+  if (page !== shown) window.scrollTo(0, 0);
+  shown = page;
+});
+
+onAction('goto-tab', el => go(el.dataset.tab));

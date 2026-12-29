@@ -11,6 +11,14 @@
   startup script: every five minutes it looks at the program's memory, and
   replaces it past 2.5 GB. **Press Apply again on that patch to get it.** Not
   yet confirmed on a real feeder.
+- **The panel is easier to find your way in** (issue #222). It has five
+  sections instead of eight tabs, at the bottom of the screen on a phone:
+  Patchers, Log and Capture are now under **Maintenance**, and Provision is
+  **Add a device**, in the list of devices. Devices shows one device at a time.
+  Its first page says what needs attention (a hopper empty, a camera with no
+  video), then its readings, the actions of every day and what happened today;
+  settings, schedule, camera and technical details have a page each. A reload
+  stays on the same page and the browser's Back button works.
 
 ## 2.7.0 — 2026-12-29
 

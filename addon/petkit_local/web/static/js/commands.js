@@ -46,6 +46,20 @@ onAction('set-entity-number', el => {
   );
 });
 
+// A feeder's portion counter (`overview.js::stepper`).
+onAction('portion-step', el => {
+  // Shown at once: the next reading of the device is seconds away, and two
+  // quick presses must add up.
+  const id = Number(el.dataset.id);
+  setEntity(id, el.dataset.key, el.dataset.value);
+  const box = el.closest('.stepper');
+  const v = Number(el.dataset.value);
+  box.querySelector('b').textContent = v;
+  const [less, more] = box.querySelectorAll('button');
+  less.dataset.value = v - 1;
+  more.dataset.value = v + 1;
+});
+
 onAction('send-action', el =>
   sendAction(
     el,
