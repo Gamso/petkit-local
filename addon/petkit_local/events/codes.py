@@ -1783,10 +1783,13 @@ _CYCLE_RESULTS: dict[int, str] = {
     4: CYCLE_FAILED,
 }
 
-#: The same for a `reset_over`, whose `result` is another vocabulary. 5 closed
-#: both maintenance sessions seen (a T5 over HTTP, a T4 over MQTT), each left
-#: normally: inferred. The 2 a T6 sent is not placed, so it reads as unknown.
-_RESET_RESULTS: dict[int, str] = {0: CYCLE_COMPLETED, 5: CYCLE_COMPLETED}
+#: A `reset_over`'s own `result`: maintenance left normally. It closed both
+#: sessions seen (a T5 over HTTP, a T4 over MQTT): inferred.
+RESET_LEFT_RESULT = 5
+
+#: The cycle results for a `reset_over`, whose `result` is another vocabulary.
+#: The 2 a T6 sent is not placed, so it reads as unknown.
+_RESET_RESULTS: dict[int, str] = {0: CYCLE_COMPLETED, RESET_LEFT_RESULT: CYCLE_COMPLETED}
 
 
 def litter_cycle_result(mode: int, result: object, device_type: str | None = None) -> str:
