@@ -111,6 +111,16 @@ WIRE_INTERVAL = 240
 DEFAULT_POLL_SECONDS = 1800
 
 
+def _version(value: object) -> dict[str, int] | None:
+    """`{"hardware", "firmware"}` when `value` holds both as whole bytes, else None."""
+    if not isinstance(value, dict):
+        return None
+    pair = {key: value.get(key) for key in ("hardware", "firmware")}
+    if all(type(v) is int and 0 <= v <= 0xFF for v in pair.values()):
+        return pair
+    return None
+
+
 @dataclass
 class BLEDevice:
     """A BLE-only accessory, reachable only through the WiFi device it is paired to.
@@ -181,6 +191,10 @@ class BLEDevice:
     #: Persisted because the cursor is what keeps a restart from re-reading,
     #: and `asked_at` what keeps it from asking again at once.
     history: dict[str, Any] = field(default_factory=dict)
+    #: The two bytes of its reply to a 200, `{"hardware": 1, "firmware": 111}`,
+    #: as the phone app read them over its own link (`record_version`). Kept as
+    #: sent rather than as text: it is `firmware` that decides how they read.
+    version: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         """Canonicalise the MAC at the point it is stored, not at each caller.
@@ -239,6 +253,31 @@ class BLEDevice:
         the generation is unknown, as before.
         """
         return device_display_name(self.ble_type, self.generation)
+
+    @property
+    def firmware(self) -> str | None:
+        """Its firmware as every other device's is written, "1.111"; None while unknown.
+
+        Hardware then firmware, as the ESP32 devices report theirs ("1.267").
+        Re-checked on every read, never trusted as stored.
+        """
+        version = _version(self.version)
+        return f"{version['hardware']}.{version['firmware']}" if version else None
+
+    def record_version(self, value: object) -> bool:
+        """Store what the accessory answered to a 200; True if it changed.
+
+        Anything that is not two bytes is ignored: a version is worth less than
+        whatever it arrived with. The caller persists (`BLERegistry.mark_dirty`).
+        """
+        version = _version(value)
+        if version is None or version == self.version:
+            return False
+        before = self.firmware
+        self.version = version
+        log.info("BLE %d: firmware %s (was %s)", self.petkit_id, self.firmware,
+                 before or "unknown")
+        return True
 
     def record_generation(self, source: str, value: object) -> bool:
         """Store a LEARNED generation from `source`; True if it changed.
@@ -319,6 +358,7 @@ class BLEDevice:
             "generation_choice": self.generation_choice,
             "generation_learned": self.generation_learned,
             "history": self.history,
+            "version": self.version,
         }
 
     @classmethod

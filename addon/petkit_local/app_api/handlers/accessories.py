@@ -14,7 +14,8 @@ link: through its parent's relay the fountain answers reads and nothing else
   from PetKit*, `web/api/ble.py::api_ble_import`).
 * `POST .../drinks` takes the records and stores them through
   `devices/ble/history.py::store_drink_records`, the relay's own path, so a
-  record that ever arrives both ways is one row.
+  record that ever arrives both ways is one row. The same session tells the
+  phone the fountain's firmware, so an upload may carry that too.
 
 An id the `DeviceRegistry` holds is a WiFi device, not an accessory, and is
 not found here, as everywhere an accessory is resolved (`inventory.accessory`).
@@ -175,6 +176,10 @@ async def upload_drinks(request: web.Request) -> web.Response:
     counted in `duplicates` and rewritten identically, so an upload can be
     retried, or sent in any order, without losing or doubling anything.
 
+    An optional `version: {hardware, firmware}` is what the fountain answered
+    to a 200. It is kept whatever becomes of the records, `records: []`
+    included, and ignored when it is not two bytes: it never refuses a drink.
+
     Raises:
         ApiError: 404 `accessory_not_found`; 400 `sync_unsupported` for an
             accessory that is not a CTW3, 400 `bad_parameter` for `records`
@@ -201,6 +206,15 @@ async def upload_drinks(request: web.Request) -> web.Response:
                        f"at most {MAX_DRINK_RECORDS} records per upload; "
                        "send a long history in several")
 
+    ble = request.app.get(BLE_REGISTRY)
+    hub = request.app.get(HUB)
+    if acc.record_version(body.get("version")):
+        if ble is not None:
+            ble.mark_dirty()
+        if hub is not None:
+            # What makes the live feed send the accessory's summary again.
+            hub.publish("state", acc.petkit_id, f"firmware {acc.firmware}")
+
     records = []
     skipped = 0
     for item in items:
@@ -215,11 +229,9 @@ async def upload_drinks(request: web.Request) -> web.Response:
     if result.failed:
         raise ApiError(500, "drinks_not_stored",
                        "the records could not be stored; nothing changed, send them again")
-    if result.cursor_moved:
-        ble = request.app.get(BLE_REGISTRY)
-        if ble is not None:
-            ble.mark_dirty()
-    announce_drinks(request.app.get(HUB), acc, result,
+    if result.cursor_moved and ble is not None:
+        ble.mark_dirty()
+    announce_drinks(hub, acc, result,
                     parent_id=acc.link_with or None, source=SOURCE_PHONE_BLE)
     session = request.get(SESSION)
     log.info("app API: %d drink records of %s %d from %r: %d new, %d already held, "

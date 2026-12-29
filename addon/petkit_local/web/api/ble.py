@@ -93,6 +93,8 @@ def _ble_view(dev: BLEDevice, reg: DeviceRegistry | None = None) -> dict[str, An
         # codename's own name while the generation is unknown.
         "name": dev.model_name,
         "generation": dev.generation,
+        # Read by the phone app when it syncs a CTW3's drinks; None until then.
+        "firmware": dev.firmware,
         # The Model card, as a WiFi device's detail carries it; None for a
         # codename sold in one generation only.
         "modelInfo": _ble_model_view(dev),

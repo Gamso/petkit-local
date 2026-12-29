@@ -28,7 +28,9 @@ import pytest
 
 from petkit_local.app_api.handlers.accessories import MAX_DRINK_RECORDS, MAX_DRINKS_BODY
 from petkit_local.app_api.server import PREFIX
-from petkit_local.devices.ble import CTW3_CLOCK_EPOCH, ctw3_secret_hex, drink_record
+from petkit_local.devices.ble import (
+    CTW3_CLOCK_EPOCH, BLEDevice, ctw3_secret_hex, drink_record,
+)
 from petkit_local.events import codes, ingest
 from petkit_local.mqtt.bridge import MQTTBridge
 from tests.test_app_api import PASSWORD, _Schemas
@@ -380,6 +382,76 @@ async def test_a_failing_store_loses_nothing_and_says_so(a: AccessoryEnv, monkey
     monkeypatch.setattr(a.store, "record_event", broken)
     await _refused(await _upload(a, [_rec(START, 1)]), 500, "drinks_not_stored")
     assert "cursor" not in a.ctw3.history
+
+
+# --- the firmware --------------------------------------------------------------------
+
+async def _firmware(a: AccessoryEnv, device_id: int = CTW3_ID) -> str | None:
+    device = await a.json(f"/devices/{device_id}")
+    return device.get("device", device)["firmware"]
+
+
+async def test_an_upload_with_nothing_new_still_brings_the_firmware(a: AccessoryEnv):
+    assert await _firmware(a) is None
+    version = {"hardware": 1, "firmware": 111}
+    _Schemas().check(version, "AccessoryVersion")
+    r = await _upload(a, [], version=version)
+    assert r.status == 200, await r.text()
+    assert await _firmware(a) == "1.111"
+    listed = {d["id"]: d for d in (await a.json("/devices"))["devices"]}[CTW3_ID]
+    _Schemas().check(listed, "DeviceSummary")
+    assert listed["firmware"] == "1.111"
+
+
+async def test_an_upload_with_no_version_keeps_the_one_held(a: AccessoryEnv):
+    await _upload(a, [], version={"hardware": 1, "firmware": 111})
+    assert (await (await _upload(a, [_rec(START, 4)])).json())["stored"] == 1
+    assert await _firmware(a) == "1.111"
+
+
+@pytest.mark.parametrize("version", [
+    None, "1.111", [1, 111], {}, {"firmware": 111}, {"hardware": 1, "firmware": 256},
+    {"hardware": -1, "firmware": 111}, {"hardware": True, "firmware": 111},
+    {"hardware": 1, "firmware": 111.0}, {"hardware": "1", "firmware": "111"},
+])
+async def test_a_version_that_is_not_two_bytes_costs_no_drink(a: AccessoryEnv, version):
+    r = await _upload(a, [_rec(START, 4)], version=version)
+    assert r.status == 200 and (await r.json())["stored"] == 1
+    assert await _firmware(a) is None
+
+
+async def test_the_firmware_is_kept_when_the_drinks_are_not(a: AccessoryEnv, monkeypatch):
+    async def broken(row):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(a.store, "record_event", broken)
+    r = await _upload(a, [_rec(START, 1)], version={"hardware": 1, "firmware": 111})
+    await _refused(r, 500, "drinks_not_stored")
+    assert await _firmware(a) == "1.111"
+
+
+def test_the_firmware_survives_a_restart():
+    ctw3 = BLEDevice(ble_type="ctw3", petkit_id=CTW3_ID, mac="AABBCCDDEE02")
+    assert ctw3.record_version({"hardware": 1, "firmware": 111}) is True
+    assert ctw3.record_version({"hardware": 1, "firmware": 111}) is False
+    again = BLEDevice.from_dict(json.loads(json.dumps(ctw3.to_dict())))
+    assert again.firmware == "1.111"
+    # A file edited by hand is re-checked, as every stored value is.
+    again.version = {"hardware": 1, "firmware": "x"}
+    assert again.firmware is None
+
+
+async def test_a_new_firmware_reaches_every_socket_once(a: AccessoryEnv):
+    ws = await a.client.ws_connect(f"{PREFIX}/ws",
+                                   headers={"Authorization": f"Bearer {a.token}"})
+    try:
+        await _quiet(ws, 0.3)
+        for _ in range(2):
+            await _upload(a, [], version={"hardware": 1, "firmware": 111})
+        got = [m["device"] for m in await _quiet(ws, 1.0) if m["type"] == "device"]
+        assert [(d["id"], d["firmware"]) for d in got] == [(CTW3_ID, "1.111")]
+    finally:
+        await ws.close()
 
 
 # --- live updates ---------------------------------------------------------------------

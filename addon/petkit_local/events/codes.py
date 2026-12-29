@@ -2154,6 +2154,15 @@ BLE_OPCODES: dict[int, BleOpcode] = {
              "whose byte 0 is not 1 is a failure. The secret is the one "
              "`dev_ble_device` hands the parent, held in `ble_devices.json`. "
              "Silent through a T4's relay (#140); sent by the phone app only."),
+    200: BleOpcode(
+        name="get_version", label="Get firmware version", direction=BLE_BOTH_WAYS,
+        grade=INFERRED,
+        source="aavdberg/ha-petkit ble_client.py and slespersen/PetkitW5BLEMQTT "
+               "parsers.py (both direct GATT), which agree; the app's session "
+               "sends it between the 84 and the 201 (#140)",
+        note="An empty request. The reply: byte 0 the hardware revision, byte 1 "
+             "the firmware, shown as \"1.111\" (`BLEDevice.firmware`). Sent by the "
+             "phone app only, which uploads the pair with the drinks (#232)."),
     210: BleOpcode(
         name="get_state", label="Get state", direction=BLE_BOTH_WAYS,
         grade=INFERRED, send=BLE_SEND_READ,

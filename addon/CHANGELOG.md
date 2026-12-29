@@ -11,6 +11,9 @@
   startup script: every five minutes it looks at the program's memory, and
   replaces it past 2.5 GB. **Press Apply again in that patch's details to get it.** Not
   yet confirmed on a real feeder.
+- **The firmware of an EverSweet Max (CTW3) is shown** (issue #232), in the app and on
+  the fountain's Advanced page. Only the phone can read it, over Bluetooth: it
+  arrives the next time an app that knows how syncs the fountain's drinks.
 - **The panel is easier to find your way in** (issue #222). It has five
   sections instead of eight tabs, at the bottom of the screen on a phone:
   Patchers, Log and Capture are now under **Maintenance**, and Provision is

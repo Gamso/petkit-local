@@ -746,6 +746,9 @@ paths:
         time before 2020 or more than a day ahead. At most 5000 records and 512 KiB
         per upload; send a longer history in several. Every `/ws` socket gets the
         new cards that fall within its live window as `timeline` messages.
+
+        `version` may come with any upload, and with an empty `records` when the
+        fountain had nothing new. A server older than that field ignores it.
       parameters:
         - { $ref: "#/components/parameters/AccessoryId" }
       requestBody:
@@ -1932,7 +1935,10 @@ components:
             Latest contact over either transport. For an accessory, when a frame from
             it last decoded; always null for a K3, whose readings ride on its parent's
             reports.
-        firmware: { type: [string, "null"], description: Null for an accessory. }
+        firmware:
+          type: [string, "null"]
+          description: Null while unknown. An accessory's is known only once a phone
+            has uploaded it (`DrinkUploadRequest.version`), so only a CTW3 has one.
         is_camera: { type: boolean }
         talk:
           type: string
@@ -2172,6 +2178,17 @@ components:
           const: phone-ble
           description: Where the records were read. `phone-ble` (the default) is the
             only value.
+        version: { $ref: "#/components/schemas/AccessoryVersion" }
+
+    AccessoryVersion:
+      type: object
+      required: [hardware, firmware]
+      description: The two bytes the fountain answers to command 200, in the session
+        that reads its drinks. Served back as `DeviceSummary.firmware`,
+        `hardware.firmware`. Ignored when either is not a byte.
+      properties:
+        hardware: { type: integer, minimum: 0, maximum: 255 }
+        firmware: { type: integer, minimum: 0, maximum: 255 }
 
     DrinkRecordUpload:
       type: object
