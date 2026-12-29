@@ -71,6 +71,9 @@
 
 ### Fixed
 
+- **A meal that put out nothing is no longer called completed** (issue #244). A YumShare
+  Dual-Hopper 2 can end one normally with no food in the bowl. It is now a
+  failed meal, in the panel, in the app and in the app's notifications.
 - **Last Visit is no longer forgotten at a restart.** A litter box said nothing
   until the next visit, which can be days away for a cat that goes outside.
 

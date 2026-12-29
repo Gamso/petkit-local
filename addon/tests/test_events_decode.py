@@ -305,7 +305,7 @@ def test_a_feed_result_is_not_read_through_the_litter_table():
 
 def test_err_code_is_not_rendered_with_the_result_table():
     fields = decode.decode_content(
-        "feed_over", {"result": 0, "err_code": 8, "real_amount1": 0}, "d4sh")
+        "feed_over", {"result": 0, "err_code": 8, "real_amount1": 2}, "d4sh")
     assert _field(fields, "err_code").text == "error 8"
     assert _field(fields, "result").text == "completed"
 
