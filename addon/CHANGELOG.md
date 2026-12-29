@@ -65,6 +65,9 @@
   water, sounds, camera, what it detects and records, buttons and lights. A line
   under a name says what it does where the name is not enough, and a setting
   that only matters with another sits under it.
+- **Surplus Level says from how full a bowl a meal is skipped** (issue #250),
+  now that a Dual-Hopper has confirmed it: 30, 60 or 80, on the scale of Bowl
+  Surplus.
 - **Add a device works on a panel without HTTPS** (issue #230). It now starts with
   a choice: this browser, or one command to run on any computer with Bluetooth
   near the device. The page writes the command and has the script to download.

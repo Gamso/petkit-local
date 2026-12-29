@@ -1865,7 +1865,9 @@ FEED_RESULT: dict[int, str] = {
 #:     `surplus_standard: 2` (upstream issue #36, one owner's capture). That is
 #:     the surplus-control skip a D4SH reports as `result: 10`, not a failed
 #:     dispense, and labelled from `result` alone it read "failed (nothing
-#:     dispensed)" on every meal the feeder rightly held back.
+#:     dispensed)" on every meal the feeder rightly held back. A D4SH (fw 916)
+#:     sends the same pair: 65 meals in 45 days, each with the bowl at or over
+#:     the threshold of its Surplus Level (`state_tables.FEEDER_NEXT_GEN_FIELDS`).
 FEED_RESULT_BY_ERR_CODE: dict[tuple[int, int], int] = {
     (8, 10): 10,
 }

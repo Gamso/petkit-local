@@ -238,10 +238,11 @@ FEEDER_NEXT_GEN_FIELDS = (
     # Hopper contents, one per hopper. 2 = has food and 0 = empty, reported by
     # the owner in #2; 1 was never observed and is deliberately not guessed at.
     "food1", "food2",
-    # Leftover food in the bowl. -1 is "not measured", not a level: the firmware
-    # logs `recv feed start leftover set(-1)` as it begins a feed, and the one
-    # real reading seen (46) appeared while surplus control was being changed.
-    # Related to `surplusControl`/`surplusStandard`, both strings in `ctrl`.
+    # How full the bowl still is. -1 is "not measured", not a level: the firmware
+    # logs `recv feed start leftover set(-1)` as it begins a feed. The scale is
+    # `surplusControl`'s own (30/60/80): on a D4SH (fw 916, 45 days to
+    # 2026-12-29) the 65 meals held back read 38-49 at level 1, 62-98 at level 2
+    # and 80-96 at level 3, never below the level's threshold.
     "bowl",
     "door", "feeding", "eating",
     "ir_b_1", "ir_b_2", "ir_c",

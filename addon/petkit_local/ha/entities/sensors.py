@@ -347,12 +347,10 @@ FEEDER_SINGLE_HOPPER_SENSORS = [
 ]
 
 FEEDER_NEXT_GEN_SENSORS = [
-    # Leftover food, and NO unit on purpose. The family's `food_bowl_pct` reads
-    # the same key as a percentage, which it is not: -1 is the firmware's "not
-    # measured" (`recv feed start leftover set(-1)`, logged as a feed begins),
-    # and the one real reading anybody has seen was 46 while surplus control was
-    # being changed. Whether that 46 is grams, a percentage or a raw count is
-    # exactly what nobody can currently say.
+    # How full the bowl is, on the scale of Surplus Level (the evidence is at
+    # `FEEDER_NEXT_GEN_FIELDS`). Still NO unit: a percentage is likely, but no
+    # source says so, and -1 is the firmware's "not measured" (`recv feed start
+    # leftover set(-1)`, logged as a feed begins), which "-1 %" would hide.
     EntityDef(component="sensor", key="bowl_surplus", name="Bowl Surplus",
               value_path="state.bowl", icon="mdi:bowl-mix",
               entity_category="diagnostic"),
