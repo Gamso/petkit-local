@@ -131,7 +131,10 @@ async function loadDevices() {
     // No lazy detail fetch: /api/ble already carries the whole accessory,
     // entities and resolved values included.
     panel.querySelector('summary').innerHTML = accSummary(a);
-    if (panel.open) panel.querySelector('.devbody').innerHTML = accBody(a);
+    // Not under an open edit form: the hub repaints this on every event, and
+    // that would empty what is being typed.
+    if (panel.open && !panel.querySelector('.ble-edit[open]'))
+      panel.querySelector('.devbody').innerHTML = accBody(a);
   }
 }
 
@@ -271,8 +274,71 @@ function accBody(a) {
           .join('')}</div></fieldset>
     <p class="sub" style="margin:8px 0 0">Settings travel as one block, so a change needs a reading first — before the accessory has reported, a write is refused rather than guessed at.</p></div>`
       : ''
-  }`;
+  }
+  ${accEdit(a)}`;
 }
+
+// The pairing, open to correction. Its model and its number are not here: they
+// are what its Home Assistant entities are made of, so they take a new pairing.
+// A K3 has no relay session, hence neither a pace nor a scan type.
+function accEdit(a) {
+  const parents = DEVICES.filter(d => !a.reports_via_parent || d.is_litter || d.id === a.link_with);
+  return `<div class="card"><details class="adv ble-edit"><summary>Edit</summary>
+    <div class="row" style="margin-top:8px">
+      <div class="col"><label class="mut">Relayed by</label><select class="ble-parent">${
+        a.parent_name ? '' : '<option value="0">no parent</option>'
+      }${parents
+        .map(
+          d =>
+            `<option value="${esc(d.id)}" ${d.id === a.link_with ? 'selected' : ''}>${esc(d.name)} #${esc(d.id)}</option>`,
+        )
+        .join('')}</select></div>
+      <div class="col"><label class="mut">Bluetooth address (MAC)</label><input class="ble-mac" value="${esc(a.mac)}"></div>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <div class="col"><label class="mut">Pairing secret</label><input class="ble-secret" placeholder="leave blank to keep it"></div>
+      <div class="col"><label class="mut">Serial or label</label><input class="ble-sn" value="${esc(a.serial_number || '')}"></div>
+    </div>
+    ${
+      a.reports_via_parent
+        ? ''
+        : `<div class="row" style="margin-top:8px">
+      <div class="col"><label class="mut">Poll interval (s)</label><input class="ble-poll" value="${esc(a.poll_seconds || '')}" placeholder="1800"></div>
+      <div class="col"><label class="mut">Scan type</label><input class="ble-scan-type" value="${esc(a.scan_type || '')}" placeholder="default"></div>
+    </div>`
+    }
+    <div style="margin-top:10px"><button class="act" data-action="ble-save" data-id="${esc(a.petkit_id)}">Save</button><button class="act" data-action="ble-edit-cancel">Cancel</button></div>
+  </details></div>`;
+}
+// Closed first, or the repaint that shows the saved values would be held back.
+function closeAccEdit(el) {
+  el.closest('.ble-edit').open = false;
+  loadDevices();
+}
+onAction('ble-edit-cancel', closeAccEdit);
+onAction('ble-save', async el => {
+  const box = el.closest('.ble-edit');
+  const field = c => box.querySelector('.' + c);
+  const body = {
+    link_with: Number(field('ble-parent').value),
+    mac: field('ble-mac').value,
+    secret: field('ble-secret').value,
+    serial_number: field('ble-sn').value,
+  };
+  if (!body.link_with) delete body.link_with;
+  // A blank box is the default, sent as 0. Anything that is not a number
+  // becomes null, which the server refuses with a reason.
+  if (field('ble-poll')) body.poll_seconds = Number(field('ble-poll').value);
+  if (field('ble-scan-type')) body.scan_type = Number(field('ble-scan-type').value);
+  const r = await api('ble/' + encodeURIComponent(el.dataset.id), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (r.error) return toast('Error: ' + r.error);
+  toast('Saved');
+  closeAccEdit(el);
+});
 
 // The header stays readable when collapsed, so it carries everything the old
 // grid card showed — including the BLE accessory line, which lived ONLY on that

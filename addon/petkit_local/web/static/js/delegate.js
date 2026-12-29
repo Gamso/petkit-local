@@ -16,9 +16,10 @@ const onChange = (name, fn) => {
   CHANGES[name] = fn;
 };
 // A <details> fires `toggle`, which — like `error` below — does NOT bubble, so
-// it is caught in the capture phase. `delegate` still works unchanged: on a
-// non-bubbling capture-phase event `ev.target` IS the <details>, so a nested
-// one is attributed to itself rather than to its parent. Reading `.open` from a
+// it is caught in the capture phase, where `ev.target` IS the <details>. Only
+// that one is looked up, never an ancestor as `delegate` does: a nested
+// <details> without a handler would run its panel's, which repaints the panel
+// and shuts what was just opened. Reading `.open` from a
 // click on the <summary> would instead need a next-tick hack, because the
 // browser has not flipped the attribute yet at that point.
 const onToggle = (name, fn) => {
@@ -49,10 +50,14 @@ function delegate(table, attr) {
     if (fn) fn(el, ev);
   };
 }
+function toggled(ev) {
+  const fn = ev.target.dataset && TOGGLES[ev.target.dataset.toggle];
+  if (fn) fn(ev.target, ev);
+}
 document.addEventListener('click', delegate(ACTIONS, 'action'));
 document.addEventListener('change', delegate(CHANGES, 'change'));
 document.addEventListener('input', delegate(INPUTS, 'input'));
-document.addEventListener('toggle', delegate(TOGGLES, 'toggle'), true);
+document.addEventListener('toggle', toggled, true);
 // 'error' does not bubble, so a broken <img> can only be caught on the way DOWN.
 document.addEventListener(
   'error',

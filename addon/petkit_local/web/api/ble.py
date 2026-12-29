@@ -132,6 +132,7 @@ def _ble_view(dev: BLEDevice, reg: DeviceRegistry | None = None) -> dict[str, An
         "mac": dev.mac,
         "secret": dev.secret,
         "poll_every": dev.poll_every,
+        "poll_seconds": dev.poll_seconds,
         "link_with": dev.link_with,
         "serial_number": dev.serial_number,
         "scan_type": dev.scan_type,
@@ -565,6 +566,94 @@ async def api_ble_poll(request: web.Request) -> web.Response:
         return web.json_response({"error": "nothing was sent"}, status=502)
     hub.record_command(dev.petkit_id, "ble", "read now")
     return web.json_response({"ok": True, "via": parent.petkit_id})
+
+
+def _ble_edits(dev: BLEDevice, body: dict[str, Any], reg: DeviceRegistry,
+               ble: BLERegistry) -> dict[str, Any]:
+    """The fields `body` changes on `dev`, checked.
+
+    A key left out is left alone, and so is an empty `secret`: the form never
+    fills that box, so empty means "not touched". Everywhere else empty is a
+    value: 0 gives `poll_seconds` and `scan_type` back to their default, and an
+    empty `serial_number` clears it.
+
+    Raises:
+        ValueError: a value that cannot be stored, worded for the owner.
+    """
+    wanted: dict[str, Any] = {}
+    if "mac" in body:
+        wanted["mac"] = normalize_mac(str(body["mac"]))
+        if not wanted["mac"]:
+            raise ValueError("mac must be 12 hex digits, e.g. AA:BB:CC:DD:EE:FF")
+        clash = ble.get_by_mac(wanted["mac"])
+        if clash is not None and clash is not dev:
+            raise ValueError(f"mac already paired to id {clash.petkit_id}")
+    if "link_with" in body:
+        wanted["link_with"] = to_int(body["link_with"], 0) or 0
+        if reg.get(wanted["link_with"]) is None:
+            raise ValueError(f"no device with id {body['link_with']}")
+    if body.get("secret"):
+        wanted["secret"] = str(body["secret"])
+    if "serial_number" in body:
+        wanted["serial_number"] = str(body["serial_number"] or "").strip()
+    for key, label in (("poll_seconds", "poll interval"), ("scan_type", "scan type")):
+        if key in body:
+            value = to_int(body[key], None)
+            if value is None or value < 0:
+                raise ValueError(f"{label} must be a whole number, 0 for the default")
+            wanted[key] = value
+    return {k: v for k, v in wanted.items() if getattr(dev, k) != v}
+
+
+#: The edits a parent has to hear about: what its relay list carries, and
+#: which parent carries it. The name and the pace are ours alone.
+_RELAYED_FIELDS = frozenset({"mac", "secret", "scan_type", "link_with"})
+
+
+async def api_ble_edit(request: web.Request) -> web.Response:
+    """Change a paired accessory: who relays it, and how it is reached and read.
+
+    POST body: any of `{link_with, mac, secret, serial_number, poll_seconds,
+    scan_type}` (`_ble_edits`). Not its model, which decides its entities, nor
+    its id, which is its Home Assistant identity: those take a new pairing.
+
+    Nothing is changed unless every value is good. Answers the same
+    `{"accessories": [...]}` as pairing does.
+    """
+    ble = request.app[BLE_REGISTRY]
+    reg = request.app[REGISTRY]
+    if ble is None:
+        return web.json_response({"error": "no BLE registry"}, status=503)
+    dev = ble.get(_path_id(request))
+    if dev is None:
+        return web.json_response({"error": "not found"}, status=404)
+    body = await _json_body(request)
+    if not isinstance(body, dict):
+        return web.json_response({"error": "expected an object"}, status=400)
+    try:
+        edits = _ble_edits(dev, body, reg, ble)
+    except ValueError as e:
+        return web.json_response({"error": str(e)}, status=400)
+
+    if edits:
+        old_parent = dev.link_with
+        for key, value in edits.items():
+            setattr(dev, key, value)
+        ble.save()
+        log.info("BLE %d: %s changed by the owner", dev.petkit_id, ", ".join(sorted(edits)))
+        if "link_with" in edits and old_parent:
+            # The parent it leaves goes on scanning for it until it is told.
+            if dev.ble_type == "k3":
+                await _send_k3_link(request, old_parent, 0)
+            else:
+                await _nudge_relay_list(request, old_parent)
+        if _RELAYED_FIELDS & edits.keys():
+            await _announce_pairing(request, dev)
+        else:
+            publisher = request.app.get(HA_PUBLISHER)
+            if publisher is not None:
+                await publisher.publish_ble_discovery(dev)
+    return web.json_response({"accessories": [_ble_view(d, reg) for d in ble.all()]})
 
 
 async def api_ble_delete(request: web.Request) -> web.Response:
