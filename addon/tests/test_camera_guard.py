@@ -45,4 +45,6 @@ def test_the_camera_loop_replaces_a_bloated_tserver_and_leaves_the_new_one(tmp_p
         os.kill(int(pids[-1]), 0)
     finally:
         os.killpg(guard.pid, signal.SIGKILL)
+        guard.wait()
         first.kill()
+        first.wait()
