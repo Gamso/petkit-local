@@ -39,14 +39,17 @@ device, and this relay is the only thing that ever dials the device:
   From there it answers `200 OK, video/x-flv` and closes without a byte, until
   the device restarts. So ~370 connections are all it has per boot: nothing may
   open one on a timer, which is why `media/go2rtc.py` keeps a relayed camera's
-  "yes" until this relay `doubted` it.
+  "yes" until this relay `doubted` it. The camera patch restarts tserver
+  before that point, on a feeder where it was applied since
+  (`patchers/common.py::camera_guard`).
 * **What go2rtc reads is exactly what the device sent** — the response header
   and the FLV after it, byte for byte, so go2rtc sees the stream it read when
   it dialled the device itself. The request the device gets is the one
   go2rtc's Go client sends (`device_request`).
 * **A stream that stops is resumed, not ended** (issue #128). The camera
-  pipeline restarts every ~82 s and tserver never re-attaches an open
-  connection to it, while a new connection works. So when the device sends
+  pipeline can restart -- every ~82 s on the feeder this was measured on, a
+  crash whose cause was fixed since (issue #129) -- and tserver never
+  re-attaches an open connection to it, while a new connection works. So when the device sends
   nothing for `STALL_SECONDS` the relay resets it, reopens it with the same
   retries, and splices the new FLV onto the one go2rtc is reading
   (`FlvSplicer`): the new file header goes, and every tag's timestamp is

@@ -276,6 +276,15 @@ Two things worth knowing:
   minute. Avoid opening that device's own `http://…` addresses in VLC or
   anything else: hanging up from there locks it all the same.
 
+  Its camera program also keeps memory for every connection it was ever given,
+  and after some 370 of them it serves no video at all. Local Camera Streaming
+  adds a loop to the feeder's startup script that restarts this one program
+  before it gets there, without restarting the feeder. If you applied the patch
+  with 2.7.0 or older, press **Apply** again to add it. Not yet seen at work on
+  a real feeder: the loop itself is tested, what the feeder does when its camera
+  program is replaced is not. The worst seen so far is the feeder restarting by
+  itself, which also brings the picture back.
+
 There is no snapshot URL: the device answers every path with the same video
 stream, so the MQTT camera entity stays empty and the sensor carries the URL
 instead.

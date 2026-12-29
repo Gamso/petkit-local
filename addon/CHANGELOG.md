@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- **A YumShare Dual-Hopper 2 restarts its camera program by itself** (issue
+  #220) before it runs out of memory. That program keeps 8 MB of address
+  space per connection and serves no video after some 370 of them, until the
+  feeder restarts. Local Camera Streaming now adds a loop to the feeder's
+  startup script: every five minutes it looks at the program's memory, and
+  replaces it past 2.5 GB. **Press Apply again on that patch to get it.** Not
+  yet confirmed on a real feeder.
+
 ## 2.7.0 — 2026-12-29
 
 ### New
