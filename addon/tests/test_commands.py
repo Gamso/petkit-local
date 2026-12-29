@@ -300,6 +300,53 @@ def test_feeding_one_hopper_asks_the_other_for_zero():
     assert (two["params"]["amount1"], two["params"]["amount2"]) == (0, 5)
 
 
+def _press_replenished(device, **state):
+    device.state.update(state)
+    entity = next(e for e in get_entities_for_device(device) if e.key == "food_replenished")
+    suffix, env = handle_ha_command(device, entity, "")
+    return suffix, env["params"]
+
+
+@pytest.mark.parametrize("food1, food2, amounts", [
+    (0, 2, (1, 0)), (2, 0, (0, 1)), (0, 0, (1, 1)), ("0", 2, (1, 0))])
+def test_food_replenished_serves_one_portion_from_each_empty_hopper(food1, food2, amounts):
+    """Issue #215: a refilled D4SH goes on beeping until a feed from the
+    hopper puts out all it was asked for. One portion, whatever the owner's own
+    portion counts are."""
+    d = Device(device_type="d4sh", petkit_id=2, serial_number="F")
+    d.config["local"] = {"feedAmount1": 5, "feedAmount2": 5}
+    suffix, params = _press_replenished(d, food1=food1, food2=food2)
+    assert suffix == "feed_realtime"
+    assert (params["amount1"], params["amount2"]) == amounts
+
+
+@pytest.mark.parametrize("model, state", [
+    ("d4sh", {"food1": 2, "food2": 2}),     # nothing is empty
+    ("d4sh", {"food1": 1, "food2": 2}),     # a value nobody has seen is not empty
+    ("d4sh", {}),                           # not reported yet
+    ("d4sh", {"food1": None, "food2": "x"}),
+    ("d4s", {}),                            # a hopper pair with no flag of its own
+    ("d4h", {"food": 0}),                   # portion unit unknown
+    ("d4", {"food": 0}),
+])
+def test_food_replenished_serves_nothing_unless_a_hopper_says_empty(model, state):
+    d = Device(device_type=model, petkit_id=2, serial_number="F")
+    assert _press_replenished(d, **state) == ("property/set", {"food": 1})
+
+
+def test_food_replenished_pressed_again_at_once_does_not_serve_twice(monkeypatch):
+    d = Device(device_type="d4sh", petkit_id=2, serial_number="F")
+    now = 1_800_000_000.0
+    monkeypatch.setattr("petkit_local.ha.commands.time.time", lambda: now)
+    assert _press_replenished(d, food1=0, food2=2)[0] == "feed_realtime"
+    now += 59
+    assert _press_replenished(d)[0] == "property/set"
+    now += 2                                 # still empty a minute later: try again
+    assert _press_replenished(d)[0] == "feed_realtime"
+    now -= 86400                             # a clock set back must not block it
+    assert _press_replenished(d)[0] == "feed_realtime"
+
+
 def test_a_portion_count_above_the_byte_the_device_stores_is_refused():
     """The firmware stores the amount with `sb`, a single byte, so 256 would
     wrap to 0 on the device — a feed that asks for a lot and delivers

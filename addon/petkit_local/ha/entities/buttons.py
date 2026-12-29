@@ -73,17 +73,18 @@ LITTER_T6_BUTTONS = [
               icon="mdi:counter"),
 ]
 
-#: `food_replenished` promises more than it does (issue #167). On a D4SH,
-#: five presses left hopper 2's `food2: 0` in place; what cleared it was a feed
+#: `food_replenished` serves food on a hopper pair, which its name does not say
+#: (`ha/commands.py::_food_replenished`, issue #215). On a D4SH, five
+#: presses of what it used to send (issue #167) left hopper 2's `food2: 0` in place; what cleared it was a feed
 #: from that hopper dispensing the full amount asked (4 of 4 -> `food2: 2`),
 #: while one that put out 1 of 4 left it at 0. PetKit's cloud has it as an HTTP
-#: call (`replenishedFood`) that probably only silences the reminder. Kept, as
-#: the owner chose, with a description saying so.
+#: call (`replenishedFood`) that probably only silences the reminder.
 FOOD_REPLENISHED_DESCRIPTION = (
-    "Only acknowledges the food-low alert; it does not reset the food level. "
-    "On a feeder that reports each hopper (a D4SH Dual-Hopper, for one), an empty "
-    "hopper clears only after a feed from it dispenses its full portion: refilling "
-    "and pressing this does not clear it."
+    "Press it after refilling. On a feeder that reports each hopper (a D4SH "
+    "Dual-Hopper), it DISPENSES one portion from each hopper reported empty: that "
+    "is what makes the feeder see the food again and ends its alert. If no hopper "
+    "is reported empty, nothing is dispensed. On any other feeder it only "
+    "acknowledges the food-low alert."
 )
 
 FEEDER_BUTTONS = [

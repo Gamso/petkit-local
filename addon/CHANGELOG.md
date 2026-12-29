@@ -36,6 +36,14 @@
 
 ### Changed
 
+- **Food Replenished now serves one portion from an empty hopper** (issue
+  #215), on a feeder that reports each hopper (YumShare Dual-Hopper 2). Until
+  now it did nothing there: refilled and acknowledged, the feeder went on
+  beeping until its next full feed, because it only believes in food it has
+  just served. Each hopper reported empty gives one portion, whatever portions
+  are set for a manual feed; a hopper that is not empty gives none, and a second
+  press within a minute serves nothing more. **An automation that presses this
+  button can now make food fall.** Every other feeder behaves as before.
 - **A Bluetooth fountain is read every half hour instead of every four
   minutes** (issue #213), so its drinks and its state can show up to half an
   hour late. **Read now** in the panel still reads it at once. PetKit's list

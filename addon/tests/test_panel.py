@@ -440,8 +440,8 @@ async def test_only_costly_actions_are_flagged_destructive_and_they_sort_last():
 
 
 async def test_food_replenished_carries_its_description_to_the_panel():
-    """Issue #167: the button promises more than it does, so the panel shows a
-    `?` beside it saying it only acknowledges the food-low alert."""
+    """Issue #215: the button serves food from an empty hopper, so the panel
+    shows a `?` beside it saying so."""
     from petkit_local.devices.registry import DeviceRegistry
     reg = DeviceRegistry()
     reg.get_or_create(petkit_id=1, device_type="d4sh", serial_number="SN")
@@ -450,7 +450,7 @@ async def test_food_replenished_carries_its_description_to_the_panel():
     try:
         actions = (await (await c.get("/api/devices/1")).json())["actions"]
         by_key = {a["key"]: a for a in actions}
-        assert "Only acknowledges" in by_key["food_replenished"]["description"]
+        assert "DISPENSES one portion" in by_key["food_replenished"]["description"]
         assert by_key["feed"]["description"] == ""
     finally:
         await c.close()

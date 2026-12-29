@@ -558,6 +558,43 @@ def _feed_hopper(device: Device, which: int) -> Command:
     return _feed(device, n1, 0) if which == 1 else _feed(device, 0, n2)
 
 
+#: How long a second "Food Replenished" press does not dispense again.
+#:
+#: The hopper's flag clears only once the feeder reports the feed, and a feeder
+#: on HTTP takes the command at its next poll, so an impatient second press
+#: still sees an empty hopper. A minute covers both, and is also how long a
+#: queued feed stays wanted (`ACTION_TTL_SECONDS`, `http/handlers/heartbeat.py`).
+REPLENISH_REPEAT_SECONDS = 60
+
+
+def _food_replenished(device: Device) -> Command:
+    """Dispense one portion from each hopper the feeder calls empty.
+
+    A D4SH's `food1`/`food2` follow what its dispenser delivers, not a sensor
+    in the hopper: refilled, it goes on calling the hopper empty, and beeping,
+    until a feed from it puts out all it was asked for (issue #167). One portion
+    asked and served was enough on fw 916 (`food1` 0 -> 2, issue #215).
+
+    With no hopper reported empty nothing is dispensed: this is then the
+    `property.set` it always was, with no effect known on any model. That is
+    also every feeder without a per-hopper flag. A D4H has one hopper and says
+    `food`, but the unit of its `amount` is unknown (`SINGLE_HOPPER_AMOUNT`)
+    and nobody has seen what clears it.
+    """
+    acknowledge = (PROPERTY_SET_SUFFIX, make_mqtt_property_set({"food": 1}))
+    if device.device_type.lower() not in DEVICE_TYPES_FEEDER_DUAL:
+        return acknowledge
+    empty = [to_int(device.state.get(key), None) == 0 for key in ("food1", "food2")]
+    if not any(empty):
+        return acknowledge
+    local = device.config.setdefault("local", {})
+    now = time.time()
+    if 0 <= now - to_float(local.get("replenishFeedAt"), 0) < REPLENISH_REPEAT_SECONDS:
+        return acknowledge
+    local["replenishFeedAt"] = now
+    return _feed(device, *(int(e) for e in empty))
+
+
 FEEDER_ACTIONS = {
     "feed": _feed_both,
     "feed_hopper_1": lambda device: _feed_hopper(device, 1),
@@ -566,10 +603,7 @@ FEEDER_ACTIONS = {
     # HTTP endpoints in the cloud API; delivered as property.set locally (best-effort)
     "reset_desiccant": lambda device: (
         PROPERTY_SET_SUFFIX, make_mqtt_property_set({"desiccantTime": 0})),
-    # No visible effect on a D4SH: a full feed from a hopper is what clears its
-    # food flag (issue #167; the button's description says so).
-    "food_replenished": lambda device: (
-        PROPERTY_SET_SUFFIX, make_mqtt_property_set({"food": 1})),
+    "food_replenished": _food_replenished,
     "play_sound": lambda device: (
         "play_sound",
         _envelope("thing.service.play_sound", {

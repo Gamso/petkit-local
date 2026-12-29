@@ -166,13 +166,13 @@ async def test_the_device_detail_lists_its_actions_destructive_last(w: WriteEnv)
     assert {a["key"] for a in detail["actions"] if a["destructive"]} >= {"dump_litter"}
 
 
-async def test_food_replenished_says_it_only_acknowledges_the_alert(w: WriteEnv):
-    """Issue #167: on a D4SH the press left `food2: 0` in place; a full feed
-    from the hopper is what cleared it. The action stays, explained."""
+async def test_food_replenished_says_it_dispenses(w: WriteEnv):
+    """Issue #215: food falls when an empty hopper is acknowledged, which the
+    button's name does not say."""
     actions = (await (await w.call("GET", "/devices/201")).json())["device"]["actions"]
     by_key = {a["key"]: a for a in actions}
     text = by_key["food_replenished"]["description"]
-    assert "Only acknowledges" in text and "full portion" in text
+    assert "DISPENSES one portion" in text and "nothing is dispensed" in text
     assert by_key["feed"]["description"] is None
 
 
