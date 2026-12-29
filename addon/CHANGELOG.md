@@ -33,6 +33,12 @@
   shows one line per thing that happened instead of one per request, with filters
   for problems, commands and media, and can be paused. Recording it to files is
   on the same page, no longer in Settings.
+- **Settings come one section at a time** (issue #230): PetKit cloud, Phone app
+  access, Recordings, Import configuration and Server. What only matters in
+  proxy mode is folded until it is on.
+- **Add a device works on a panel without HTTPS** (issue #230). It now starts with
+  a choice: this browser, or one command to run on any computer with Bluetooth
+  near the device. The page writes the command and has the script to download.
 
 ## 2.7.0 — 2026-12-29
 

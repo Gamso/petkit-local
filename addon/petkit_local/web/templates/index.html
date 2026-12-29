@@ -57,17 +57,35 @@
   </section>
   <section id="tab-provision" class="hidden">
     <a class="back" href="#devices"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>Devices</a>
+    <h2>Add a litter box or a feeder</h2>
+    <p class="sub">For a fountain or an odor eliminator, open the device that will relay it, then choose <b>Pair an accessory</b>.</p>
+    <h3 class="step"><span>1</span>How do you want to connect it?</h3>
+    <div class="ways">
+      <button class="way" data-action="prov-way" data-k="command"><b>With one command</b><span class="mut">From any computer with Bluetooth and Python, near the device.</span><span class="way-ok">Works from here</span></button>
+      <button class="way" data-action="prov-way" data-k="browser"><b>In this browser</b><span class="mut">Chrome or Edge with Bluetooth, on a secure page (HTTPS).</span><span id="provBrowser"></span></button>
+    </div>
+    <h3 class="step"><span>2</span>The Wi-Fi it will join</h3>
     <div id="provWarn" class="card notice" style="display:none"></div>
-    <div id="provForm" class="card">
-      <h3>Provision a device over Bluetooth</h3>
-      <p class="sub">Put the PetKit device in pairing mode (hold the WiFi/reset button until it advertises), then fill in your WiFi and provision. The device will join your WiFi and call this app.</p>
+    <div class="card">
       <div class="row">
-        <div class="col"><label class="mut">WiFi SSID<button class="help" type="button" data-action="help" data-help="The network the DEVICE will join — not necessarily the one this browser is on. It is sent to the device over Bluetooth and never leaves your network.">?</button></label><input id="p-ssid" autocomplete="off"></div>
-        <div class="col"><label class="mut">WiFi password<button class="help" type="button" data-action="help" data-help="Required: an open network cannot be provisioned this way. The password goes straight from this page to the device over Bluetooth — it is not sent to this app or to PetKit.">?</button></label><input id="p-pass" type="password" autocomplete="off"></div>
+        <div class="col"><label class="mut" for="p-ssid">Wi-Fi network (SSID)</label><button class="help" type="button" data-action="help" data-help="The network the DEVICE will join — not necessarily the one this browser is on. It is sent to the device over Bluetooth and never leaves your network.">?</button><input id="p-ssid" autocomplete="off"></div>
+        <div class="col" id="provPass"><label class="mut" for="p-pass">Wi-Fi password</label><button class="help" type="button" data-action="help" data-help="Required: an open network cannot be provisioned this way. The password goes straight from this page to the device over Bluetooth — it is not sent to this app or to PetKit.">?</button><input id="p-pass" type="password" autocomplete="off"></div>
       </div>
-      <label class="mut field-label">apiServers URL<button class="help" type="button" data-action="help" data-help="The address the device will call instead of PetKit's cloud. It is burned in at provisioning, so use an IP or a name the device itself can resolve — most PetKit hardware cannot resolve .local mDNS names.">?</button></label><input id="p-server">
-      <label class="mut field-label">Timezone<button class="help" type="button" data-action="help" data-help="The device has no clock settings of its own. It takes a fixed UTC offset from this payload and never adjusts for daylight saving, so one provisioned without it stamps UTC onto its video. Changing it means provisioning again. The entry marked 'detected' is your browser's current offset.">?</button></label>
-      <select id="p-tz"></select>
+      <div class="row">
+        <div class="col"><label class="mut" for="p-server">Address of this server (apiServers URL)</label><button class="help" type="button" data-action="help" data-help="The address the device will call instead of PetKit's cloud. It is burned in at provisioning, so use an IP or a name the device itself can resolve — most PetKit hardware cannot resolve .local mDNS names.">?</button><input id="p-server"></div>
+        <div class="col"><label class="mut" for="p-tz">Time zone</label><button class="help" type="button" data-action="help" data-help="The device has no clock settings of its own. It takes a fixed UTC offset from this payload and never adjusts for daylight saving, so one provisioned without it stamps UTC onto its video. Changing it means provisioning again. The entry marked 'detected' is your browser's current offset.">?</button><select id="p-tz"></select></div>
+      </div>
+    </div>
+    <h3 class="step"><span>3</span><span id="provStep"></span></h3>
+    <p class="sub">Pairing mode: hold the Wi-Fi or reset button until the device advertises itself.</p>
+    <div id="provCommand" class="card">
+      <pre id="provCmd"></pre>
+      <div class="form-actions">
+        <button class="act" data-action="copy-prov-command">Copy the commands</button>
+        <a class="act ghost" href="api/ble_provision.py" download="ble_provision.py">Download the script</a></div>
+      <p class="sub" style="margin:12px 0 0">Run them in the folder the script is in. It asks for the Wi-Fi password itself. The device appears under Devices once it has connected.</p>
+    </div>
+    <div id="provForm" class="card">
       <div class="form-actions"><button id="p-btn" class="act" data-action="provision">Provision via Bluetooth</button>
         <span id="p-status" class="mut"></span></div>
       <pre id="p-log" style="display:none"></pre>

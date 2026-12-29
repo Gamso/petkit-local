@@ -95,6 +95,7 @@ async def test_index_renders_template_and_links_assets():
         from petkit_local.web import panel as panel_mod
         assert _asset_hrefs(html) == [
             f"static/styles.css?v={panel_mod.ASSET_VERSION}",
+            "api/ble_provision.py",  # a download, not an asset: it needs no version
             f"asset/{panel_mod.ASSET_VERSION}/js/main.js",
         ]
     finally:

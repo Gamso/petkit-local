@@ -1636,6 +1636,102 @@ label.check input,
 .capture-switch {
   margin-bottom: 12px;
 }
+/* ==== SETTINGS ==== */
+.set-page {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.set-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.set-nav a {
+  display: flex;
+  flex-direction: column;
+  padding: 9px 13px;
+  border-radius: 10px;
+  color: var(--fg);
+  text-decoration: none;
+}
+.set-nav a span {
+  font-size: 13px;
+}
+.set-nav a:hover {
+  background: var(--card2);
+}
+.set-nav a.on {
+  background: var(--sel);
+}
+@media (max-width: 760px) {
+  .set-page {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .set-nav {
+    flex-direction: row;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .set-nav a {
+    flex: none;
+  }
+  .set-nav a span {
+    display: none;
+  }
+}
+/* ==== ADD A DEVICE ==== */
+.step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 22px 0 10px;
+}
+.step > span:first-child {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--sel);
+  color: var(--link);
+  font-size: 14px;
+}
+.ways {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 14px;
+}
+.way {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px;
+  border: 2px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.way.on {
+  border-color: var(--link);
+}
+.way-ok {
+  color: var(--ok);
+}
+.way-no {
+  color: var(--warn-text);
+}
+#provCmd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 /* ==== PATCHES ==== */
 .patch {
   padding: 12px 0;
