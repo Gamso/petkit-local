@@ -131,7 +131,7 @@ def _ble_view(dev: BLEDevice, reg: DeviceRegistry | None = None) -> dict[str, An
         } for e in entities],
         "mac": dev.mac,
         "secret": dev.secret,
-        "interval": dev.interval,
+        "poll_every": dev.poll_every,
         "link_with": dev.link_with,
         "serial_number": dev.serial_number,
         "scan_type": dev.scan_type,
@@ -250,10 +250,11 @@ async def _nudge_relay_list(request: web.Request, parent_id: int) -> None:
 async def api_ble_accessories(request: web.Request) -> web.Response:
     """List (GET) or pair/update (POST) a BLE accessory.
 
-    POST body: `{ble_type, petkit_id, link_with, mac, secret, interval,
-    serial_number}`. The five wire fields are the ones the firmware's own parse
-    logs name (`id`, `mac`, `secret`, `interval`, `type` in
-    `ble_relay_network.c`), so this form is the protocol, not a UI convenience.
+    POST body: `{ble_type, petkit_id, link_with, mac, secret, poll_seconds,
+    serial_number, scan_type}`. The parent is told five things, named by the
+    firmware's own parse logs in `ble_relay_network.c`: `id`, `mac`, `secret`,
+    `type`, and `interval`, which this form does not set (`WIRE_INTERVAL`).
+    `poll_seconds` stays here: it is how often we ask for a session.
 
     Answers `{"accessories": [...]}` either way, so the caller never has to
     re-fetch after a write.
@@ -304,7 +305,9 @@ async def api_ble_accessories(request: web.Request) -> web.Response:
             petkit_id=petkit_id,
             mac=mac,
             secret=str(body.get("secret", "")),
-            interval=to_int(body.get("interval"), 240) or 240,
+            # Ours alone; the wire's `interval` is not the owner's to set
+            # (`WIRE_INTERVAL`). 0 keeps what is stored, or the default.
+            poll_seconds=max(to_int(body.get("poll_seconds"), 0) or 0, 0),
             link_with=link_with,
             serial_number=str(body.get("serial_number", "")),
             # Optional: overrides the `type` the parent is told to scan for.

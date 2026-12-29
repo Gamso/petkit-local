@@ -243,7 +243,7 @@ function accBody(a) {
     <div><div class="m-k">Serial</div><div class="m-v">${esc(a.serial_number || '—')}</div></div>
     <div><div class="m-k">Last heard</div><div class="m-v">${a.reports_via_parent ? 'through its parent' : esc(relTime(a.last_heard))}</div></div>
     <div><div class="m-k">Last reading</div><div class="m-v">${esc(relTime(a.last_seen))}</div></div>
-    <div><div class="m-k">Poll interval</div><div class="m-v">${esc(a.interval)}s</div></div>
+    <div><div class="m-k">Poll interval</div><div class="m-v">${esc(a.poll_every)}s</div></div>
     <div><div class="m-k">Scan type</div><div class="m-v">${esc(a.wire_entry ? a.wire_entry.type : '—')}</div></div>
   </div>
   ${
@@ -384,7 +384,7 @@ onAction('ble-pair', async el => {
       petkit_id: Number(val('ble-id')) || 0,
       mac: val('ble-mac'),
       secret: val('ble-secret'),
-      interval: Number(val('ble-interval')) || 240,
+      poll_seconds: Number(val('ble-poll')) || 0,
       serial_number: val('ble-sn'),
       scan_type: Number(val('ble-scan-type')) || 0,
       link_with: Number(el.dataset.id),
@@ -867,8 +867,8 @@ function renderPanelBody(d) {
             "A number this app uses to refer to the accessory; it becomes its Home Assistant device id. The relay only ever reports back by Bluetooth address, so this one is ours to pick. Leave it blank unless you want to reuse the id PetKit's app gave it.",
           )}</label><input class="ble-id" placeholder="chosen for you"></div>
           <div class="col"><label class="mut">Poll interval (s)${help(
-            'How often the relay opens a Bluetooth session to read the accessory.',
-          )}</label><input class="ble-interval" value="240"></div>
+            'How often the relay is asked to open a Bluetooth session to read the accessory. Each one keeps its radio busy for a minute or two, so shorter is not free. Leave blank for the default, 1800 (half an hour); Read now does not wait for it.',
+          )}</label><input class="ble-poll" placeholder="1800"></div>
           <div class="col"><label class="mut">Scan type${help(
             'The number the relay is told to scan for. 14 is the only value anybody has read off a real pairing, and that was a W5 — the other fountains reuse it because they are the same Bluetooth family, which is a guess. If one of them never reports, this is the field to try another number in. Leave blank to use the default, and please say which value worked.',
           )}</label><input class="ble-scan-type" placeholder="default"></div>

@@ -93,6 +93,24 @@ def normalize_mac(mac: str) -> str:
     return cleaned
 
 
+#: The `interval` PetKit's relay list gives every accessory, and so ours.
+#:
+#: It is a number for the PARENT, not a pace for us. The unit is INFERRED to be
+#: minutes: a T4 (1.652) handed 240 opened sessions of its own 240 minutes
+#: apart, to within seconds, for days (2026-11, proxy mode). No other value has
+#: ever been seen, so a fixed four hours in the firmware is not ruled out.
+WIRE_INTERVAL = 240
+
+#: Seconds between two relay sessions WE ask a parent for, unless the owner
+#: chose otherwise (`BLEDevice.poll_seconds`).
+#:
+#: This was `WIRE_INTERVAL` read as seconds: some 280 sessions a day where
+#: PetKit's cloud asked for 7 in 8 days (issue #213). Half an hour is a
+#: compromise of ours, not PetKit's figure: a fountain's readings stay usable
+#: and its parent's radio is left alone most of the time.
+DEFAULT_POLL_SECONDS = 1800
+
+
 @dataclass
 class BLEDevice:
     """A BLE-only accessory, reachable only through the WiFi device it is paired to.
@@ -112,7 +130,11 @@ class BLEDevice:
     mac: str = ""
     secret: str = ""
     link_with: int = 0
-    interval: int = 240
+    #: What `dev_ble_device` tells the parent, never how often we ask it for a
+    #: session: that is `poll_seconds` (see `WIRE_INTERVAL`).
+    interval: int = WIRE_INTERVAL
+    #: Seconds between the sessions we ask for. 0 means `DEFAULT_POLL_SECONDS`.
+    poll_seconds: int = 0
     #: Overrides `BLE_TYPE_MAP` for this one accessory. 0 means "use the table".
     #:
     #: Two of the table's values are evidence; the rest are a working
@@ -252,6 +274,11 @@ class BLEDevice:
         return self.ble_type == "k3"
 
     @property
+    def poll_every(self) -> int:
+        """Seconds between two sessions we ask this accessory's parent for."""
+        return self.poll_seconds if self.poll_seconds > 0 else DEFAULT_POLL_SECONDS
+
+    @property
     def scan_type_is_guessed(self) -> bool:
         """Whether this accessory is being scanned for on an invented number."""
         return not self.scan_type and self.ble_type not in BLE_TYPE_CONFIRMED \
@@ -282,6 +309,7 @@ class BLEDevice:
             "secret": self.secret,
             "link_with": self.link_with,
             "interval": self.interval,
+            "poll_seconds": self.poll_seconds,
             "scan_type": self.scan_type,
             "last_seen": self.last_seen,
             "last_heard": self.last_heard,
@@ -295,8 +323,19 @@ class BLEDevice:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> BLEDevice:
-        """Rebuild from `to_dict`, ignoring keys this version no longer has."""
-        return cls(**{k: v for k, v in data.items() if k in cls.__dataclass_fields__})
+        """Rebuild from `to_dict`, ignoring keys this version no longer has.
+
+        An entry stored before `poll_seconds` existed used `interval` for both
+        jobs. Any value but `WIRE_INTERVAL` was typed by the owner as a pace in
+        seconds, so it is kept as one and the parent gets PetKit's number back.
+        """
+        fields = {k: v for k, v in data.items() if k in cls.__dataclass_fields__}
+        if "poll_seconds" not in fields:
+            typed = to_int(fields.get("interval"), 0) or 0
+            if typed > 0 and typed != WIRE_INTERVAL:
+                fields["poll_seconds"] = typed
+            fields["interval"] = WIRE_INTERVAL
+        return cls(**fields)
 
 
 def relay_blocker(accessory: BLEDevice, parent: Device | None) -> str:
@@ -393,7 +432,7 @@ def _cloud_binding(entry: Any, parent_id: int, ble_type: str = "") -> dict[str, 
         "mac": mac,
         "secret": str(entry.get("secret", "")),
         "link_with": parent_id,
-        "interval": to_int(entry.get("interval"), 240) or 240,
+        "interval": to_int(entry.get("interval"), WIRE_INTERVAL) or WIRE_INTERVAL,
     }
     sn = entry.get("sn")
     if isinstance(sn, str) and sn:

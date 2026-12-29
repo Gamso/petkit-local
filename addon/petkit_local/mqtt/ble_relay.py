@@ -4,9 +4,10 @@ for them.
 A K3 spray or an EverSweet fountain has no network of its own (`devices/ble/`).
 It pairs to a mains-powered litter box or feeder, and everything it says
 arrives inside that parent's MQTT traffic — as `ble_response` frames, or
-piggybacked on the parent's own `property/post`. Nothing arrives unprompted:
-the parent opens its radio only while the server holds a session open with
-`thing/service/connect`, which is why this both polls and decodes.
+piggybacked on the parent's own `property/post`. Next to nothing arrives
+unprompted (a T4 opens a session by itself every four hours): a reading comes
+when the server asks the parent for a session with `thing/service/connect`,
+which is why this both polls and decodes.
 
 A session that is open is not yet a reading. The parent reports the link up
 (`ble_relay_over`, `action 1, result 0`), and a fountain may then say nothing
@@ -96,16 +97,16 @@ LINK_UP_DEDUP_SECONDS = 10.0
 #: ended. The parent ends one with `ble_relay_over action 0`, and a T4 asked to
 #: hold for `BLE_SESSION_HOLD_SECONDS` held one 133 s (`relay.start` to
 #: `relay.over_closed` in `tests/fixtures/t4_ble_relay_and_data_get.json`),
-#: others 100-130 s. 180 is clearly past that and still under the 240 s
-#: default poll interval, so a lost `action 0` costs one deferred tick.
+#: others 100-130 s. 180 is clearly past that and far under
+#: `DEFAULT_POLL_SECONDS`, so a lost `action 0` does not cost the next poll.
 BLE_SESSION_TIMEOUT_SECONDS = 180.0
 
 #: How often a CTW3 is asked for its drink history, at most. The first link-up
-#: after it is due asks; every other one does not. Fifteen minutes is far
-#: slower than the 240 s poll and still puts a drink on the timeline the same
-#: quarter-hour -- and a fountain whose history arrives in a form nothing here
-#: reads (a reply announcing bytes, then no records) costs one held session
-#: per interval rather than one per poll.
+#: after it is due asks; every other one does not. Under
+#: `DEFAULT_POLL_SECONDS`, so by default every poll brings the drinks in; it
+#: bounds an owner's faster `poll_seconds` and repeated "Read now", where a
+#: fountain whose history arrives in a form nothing here reads (a reply
+#: announcing bytes, then no records) would cost a held session each time.
 HISTORY_SYNC_INTERVAL_SECONDS = 900.0
 
 #: Records stored from one relay session, at most. A record is 6 bytes and
@@ -293,7 +294,7 @@ class BLERelay:
 
         A `connect` sent while one is open was the last thing a T4 (ESP32,
         1.652) was sent before it re-signed up as after a reboot (#106): the
-        240 s poll opened a second session on a fountain whose first had never
+        poll (every 240 s then) opened a second session on a fountain whose first had never
         been reported closed. That is a suspicion from timing, not a proven
         cause, and whether the firmware takes two sessions at once, for one
         accessory or two, is unknown — so this assumes it takes one.
@@ -512,9 +513,9 @@ class BLERelay:
     async def request_ble_reading(self, device: Device, ble: BLEDevice) -> bool:
         """Ask the parent for a reading from this accessory, right now.
 
-        Bypasses the `interval` throttle on purpose: this exists for the moment
+        Bypasses the poll throttle on purpose: this exists for the moment
         somebody is standing in front of the panel asking "is it alive", and
-        making them wait up to four minutes for the timer is the opposite of an
+        making them wait up to half an hour for the timer is the opposite of an
         answer. The throttle is then re-armed so the periodic loop does not
         immediately ask again.
 
@@ -543,18 +544,21 @@ class BLERelay:
     async def poll_ble_loop(self, period: float = 30.0) -> None:
         """Ask every paired accessory's parent for a reading, forever.
 
-        An accessory reports only when the server tells its parent to open a
-        BLE session -- the parent never does it unprompted. Until this existed
+        An accessory reports only while its parent holds a BLE session open.
+        A T4 opens one by itself every four hours (`WIRE_INTERVAL`), and no
+        other parent has been seen to. Until this existed
         the only thing that asked was the handler for the parent's own
         `property/post`, which meant an accessory paired to a FEEDER never
         reported at all: a feeder does not send that topic. Its owner saw an
         accessory that paired, appeared in Home Assistant, and stayed unknown.
 
-        A timer rather than a reaction, because that is what the cloud does and
-        because it is the only trigger that does not depend on the parent
-        having something of its own to say. `_poll_ble_accessories` still holds
-        each accessory's `interval`, so this loop can tick often without
-        talking often; `period` is only how finely those intervals are honoured.
+        A timer rather than a reaction, because it is the only trigger that
+        does not depend on the parent having something of its own to say. It is
+        OURS: PetKit's cloud keeps no such timer, it asked for a session 7
+        times in 8 days of capture. So it must stay slow.
+        `_poll_ble_accessories` holds each accessory's `poll_every`, so this
+        loop can tick often without talking often; `period` is only how finely
+        those intervals are honoured.
         """
         while True:
             try:
@@ -575,9 +579,9 @@ class BLERelay:
     async def _ble_connect(self, device: Device, ble: BLEDevice, action: int) -> bool:
         """Open (`action=1`) or close (`action=0`) the parent's BLE session.
 
-        `thing.service.connect` is the only way an accessory reports at all:
-        the parent does not poll on its own initiative, so nothing arrives
-        until this is pushed. Closing matters too — an accessory whose session
+        `thing.service.connect` is the only way to have an accessory report when
+        we want it to: a parent left alone opens a session every four hours at
+        best (`WIRE_INTERVAL`). Closing matters too — an accessory whose session
         is never ended keeps the parent's radio busy between readings.
 
         Nothing is sent to a parent that is not on MQTT: it is subscribed to
@@ -659,7 +663,7 @@ class BLERelay:
     async def _poll_ble_accessories(self, device: Device) -> None:
         """Ask the parent to open a BLE relay session for each linked accessory
         so it starts posting ble_response frames. Without this poll the parent
-        never relays W5 data. Throttled per accessory `interval`.
+        never relays W5 data. Throttled per accessory (`BLEDevice.poll_every`).
 
         Mirrors localkit ServiceConnect (thing/service/connect, connect_action=1).
 
@@ -677,8 +681,7 @@ class BLERelay:
             return
         now = time.time()
         for ble in linked:
-            interval = getattr(ble, "interval", 240) or 240
-            if now - self._ble_poll_ts.get(ble.petkit_id, 0) < interval:
+            if now - self._ble_poll_ts.get(ble.petkit_id, 0) < ble.poll_every:
                 continue
             if await self._ble_connect(device, ble, action=1):
                 self._ble_poll_ts[ble.petkit_id] = now

@@ -36,6 +36,15 @@
 
 ### Changed
 
+- **A Bluetooth fountain is read every half hour instead of every four
+  minutes** (issue #213), so its drinks and its state can show up to half an
+  hour late. **Read now** in the panel still reads it at once. PetKit's list
+  gives each accessory an `interval` of 240, which petkit-local took as its own
+  pace in seconds: some 280 Bluetooth sessions a day for the litter box or
+  feeder relaying it, where PetKit's cloud asked for 7 in 8 days and a T4 opens
+  one by itself about every 4 hours. The device is still sent 240. The pace is
+  **Poll interval**, under **Advanced** where an accessory is paired; one you
+  had already changed is kept.
 - **go2rtc, the camera relay in the image, goes from 1.9.14 to 1.11.0** (issue
   #205, from upstream alex-so-3/petkit-local#74), with two changes of its own
   followed here. It now gives up on a camera silent for 5 seconds, less than a
