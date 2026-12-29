@@ -1,4 +1,4 @@
-import { BASE, api, esc, toast } from './core.js';
+import { api, BASE, clock, dayAndTime, daysAgo, esc, relTime, toast } from './core.js';
 import { onAction, onChange } from './delegate.js';
 import { help } from './help.js';
 import { controlRow } from './entities.js';
@@ -310,6 +310,16 @@ function emptyPets() {
   </div>`;
 }
 
+// When it last ate and last used a litter box. An animal that lives half outside
+// has days without either, and a date says more about those than an empty day.
+function lastTimes(p) {
+  const line = (what, t) =>
+    t
+      ? `<div class="mut" title="${esc(dayAndTime(t))}">${what} ${daysAgo(t) ? esc(relTime(t)) : 'at ' + esc(clock(t))}</div>`
+      : '';
+  return line('Last ate', p.last_meal_ts) + line('Last litter visit', p.last_visit_ts);
+}
+
 function petCard(p, ds, recognisingIds, learning, points, day) {
   let devIds = [];
   try {
@@ -353,7 +363,7 @@ function petCard(p, ds, recognisingIds, learning, points, day) {
       <div><div class="t-k">Weight</div>
         <div class="t-v">${now ? esc(kg(now)) : '—'}</div>
         <div class="mut">${points.length ? esc(changeText(points)) : now ? 'as you entered it' : 'not weighed yet'}</div></div>
-      <div><div class="t-k">Today</div><div class="tl-sum">${day || '<span class="mut">nothing yet</span>'}</div></div>
+      <div><div class="t-k">Today</div><div class="tl-sum">${day || '<span class="mut">nothing yet</span>'}</div>${lastTimes(p)}</div>
     </div>
     ${weightChart(points)}
     ${petWeightRow(p, learning || {})}

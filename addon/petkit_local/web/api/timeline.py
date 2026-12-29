@@ -28,7 +28,7 @@ async def api_timeline(request: web.Request) -> web.Response:
 
     `GET /api/timeline?device=&filter=&date=`; grouping is
     events/sessions.py::group_sessions. Answers
-    `{"date", "tz_offset", "counts", "sessions"}`: `counts` is per filter chip
+    `{"date", "tz_offset", "counts", "previous", "sessions"}`: `counts` is per filter chip
     and is computed BEFORE filtering, so the chips keep showing their totals
     while one of them is active. Sessions are grouped in Python at query time
     rather than read pre-grouped from SQL. An unparseable `date` falls back to
@@ -62,6 +62,14 @@ async def api_timeline(request: web.Request) -> web.Response:
     if pet_id is not None:
         sessions = [s for s in sessions if s.get("pet_id") == pet_id]
     counts = ingest.filter_counts(sessions)
+    # An empty day says where the last thing happened, so nobody has to step
+    # back through empty days to find it. Not under a kind filter: the day is
+    # not empty then.
+    previous = None
+    if not sessions:
+        last = await store.last_event_ts(start_ts, device_id=did, pet_id=pet_id)
+        if last is not None:
+            previous = {"ts": last, "date": local_day_bounds(now=last)[2]}
     filtered = [s for s in sessions if ingest.matches_filter(s, filt)]
 
     media_root = request.app[CFG].get("media_root", "")
@@ -124,6 +132,7 @@ async def api_timeline(request: web.Request) -> web.Response:
         # picker cuts "today" where the server did.
         "tz_offset": int(round(local_offset_hours(start_ts) * 3600)),
         "counts": counts,
+        "previous": previous,
         "sessions": payload,
     })
 

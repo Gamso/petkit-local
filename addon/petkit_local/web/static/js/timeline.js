@@ -1,4 +1,4 @@
-import { BASE, api, esc } from './core.js';
+import { BASE, api, clock, esc } from './core.js';
 import { onAction, onChange, onToggle } from './delegate.js';
 import { icon } from './icons.js';
 import { mediaThumbs, mediaUrl, observeLazyVideos, thumbUrl, _has } from './media.js';
@@ -214,12 +214,24 @@ function controlsHtml(ds, pets, counts) {
 }
 
 /** "Today", "Yesterday", or the day itself. */
+// The last day something happened, so an empty one is not a dead end.
+function emptyDay(last) {
+  if (TL_FILTER !== 'all')
+    return '<div class="card"><p class="mut">Nothing of this kind on this day.</p></div>';
+  return `<div class="card tl-none"><p class="mut">No activity on this day.</p>${
+    last
+      ? `<p>Last event before it: <b>${esc(dayTitle(last.date))}</b> at ${esc(clock(last.ts))}</p>
+      <button class="act" data-action="tl-goto" data-k="${esc(last.date)}">Go to that day</button>`
+      : ''
+  }</div>`;
+}
+
 function dayTitle(iso) {
   const day = new Date(iso + 'T12:00:00');
   const ago = Math.round((new Date(todayLocal() + 'T12:00:00') - day) / 86400000);
   if (ago === 0) return 'Today';
   if (ago === 1) return 'Yesterday';
-  return day.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
+  return day.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
 }
 
 /** Bring the controls up to date without replacing any of them.
@@ -315,7 +327,7 @@ async function loadTimeline() {
     : [
         {
           key: 'empty',
-          html: '<div class="card"><p class="mut">No activity on this day.</p></div>',
+          html: emptyDay(data.previous),
         },
       ];
   reconcile(list.querySelector('#tlList'), items);
@@ -460,6 +472,7 @@ function tlSetDevice(v) {
 onAction('tl-shift', el => tlShiftDay(Number(el.dataset.n)));
 onAction('tl-filter', el => tlSetFilter(el.dataset.k));
 onChange('tl-date', el => tlSetDate(el.value));
+onAction('tl-goto', el => tlSetDate(el.dataset.k));
 onChange('tl-device', el => tlSetDevice(el.value));
 onAction('tl-pet', el => {
   TL_PET = el.dataset.k;

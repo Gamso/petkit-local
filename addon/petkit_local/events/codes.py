@@ -2626,6 +2626,17 @@ def is_feed_done(code: EventCode) -> bool:
             and code.done_word == "feeding")
 
 
+def pet_meal_event_types() -> list[str]:
+    """The raw event_types that mean "a pet finished eating", on any feeder.
+
+    Only camera feeders see one. Asked for every model at once, like a pet's
+    visits: a pet is not tied to one feeder.
+    """
+    return sorted({key for family in FEEDER_CAMERA for key, code in codes_for(family).items()
+                   if code.kind == KIND_FEEDING and code.role == ROLE_DONE
+                   and code.done_word == "eating"})
+
+
 def feed_done_event_types(device_type: str | None) -> list[str]:
     """The raw event_types that mean "a feed finished" on this model.
 
