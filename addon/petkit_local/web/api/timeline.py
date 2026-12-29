@@ -109,12 +109,12 @@ async def api_timeline(request: web.Request) -> web.Response:
             "label": None if s["kind"] == "visit"
                      else decode.event_label(s.get("event_type"), content,
                                              device_type, s.get("state"), plain=True),
+            "advice": _advice(s, content, device_type),
             "event_kind": s.get("event_kind"), "duration_sec": s.get("duration_sec"),
             "weight": s.get("weight"),
             # Confirmed facts worth putting on the card itself: waste weight,
             # litter level, a named fault. Everything else stays in Debug info.
             "bits": decode.summary_bits(s.get("event_type"), content),
-            "advice": _advice(s, content, device_type),
             "sub_events": sub_events,
             "media": _session_media_urls(s.get("media") or [], media_root),
         })
