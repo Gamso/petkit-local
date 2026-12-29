@@ -122,7 +122,7 @@ const NOTES = {
   hopper1_portions: 'What hopper 1 gives when you feed by hand.',
   hopper2_portions: 'What hopper 2 gives when you feed by hand.',
   surplus_level:
-    'Can hold back a scheduled meal while this much food is still in the bowl. Not confirmed on a real feeder yet.',
+    'Skips a scheduled meal while the bowl is still this full: less is from 30, moderate from 60, full from 80, on the scale of Bowl Surplus.',
   food_warn: 'Warns when the food runs low.',
   voice_dispense: 'Plays a sound when a meal is served, to call your pet.',
   selected_sound: 'The number of the uploaded sound to play.',
