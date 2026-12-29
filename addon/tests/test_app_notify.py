@@ -169,6 +169,10 @@ def test_feed_outcomes_split_into_served_skipped_and_failed():
     # (8, err_code 10) is the surplus-control skip, not a failed dispense.
     skipped = rules.from_event(_row("feed_over", "d4h", content={"result": 8, "err_code": 10}))
     assert skipped.kind == KIND_FEED_SERVED and skipped.title == "Meal skipped"
+    # A cycle that ran to its end and put out nothing.
+    empty = rules.from_event(_row("feed_over", "d4sh", content={
+        "result": 0, "err_code": 8, "real_amount1": 0, "real_amount2": 0}))
+    assert empty.kind == "feed_failed" and "nothing dispensed" in empty.message
     # A cat finishing its meal is not a feed.
     assert rules.from_event(_row("6", "d4sh", content={"result": 0})) is None
     assert rules.from_event(_row("3", "d4sh")) is None

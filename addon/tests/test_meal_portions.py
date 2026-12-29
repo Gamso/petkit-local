@@ -7,7 +7,7 @@ per category, and that an empty meal is 0 while an unknown one is None.
 """
 import json
 
-from petkit_local.events import ingest
+from petkit_local.events import decode, ingest
 from petkit_local.events.sessions import served_amounts
 
 
@@ -102,3 +102,16 @@ def test_junk_amounts_never_raise():
     assert served_amounts({**card, "content": "not a dict"}, "d4h") is None
     assert served_amounts({**card, "content": None}, "d4h") is None
     assert served_amounts(card, None) is not None, "an MQTT name needs no category"
+
+
+def test_a_cycle_that_ended_well_but_put_out_nothing_is_a_failed_meal():
+    """A D4SH closed a manual feed with `result: 0, err_code: 8` and nothing in
+    the bowl; the same pair beside portions is a meal served."""
+    empty = {"result": 0, "err_code": 8, "manual": 1, "real_amount1": 0, "real_amount2": 0}
+    assert decode.event_label("feed_over", empty, "d4sh") == "Feeding failed (nothing dispensed)"
+    served = {**empty, "real_amount1": 2, "real_amount2": 2}
+    assert decode.event_label("feed_over", served, "d4sh") == "Feeding completed"
+    # Nothing in the report disproves these two.
+    for content in ({"result": 0}, {"result": 0, "err_code": 8},
+                    {"result": 0, "err_code": 0, "real_amount1": 0, "real_amount2": 0}):
+        assert decode.event_label("feed_over", content, "d4sh") == "Feeding completed"

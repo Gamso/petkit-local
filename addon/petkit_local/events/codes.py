@@ -1871,10 +1871,27 @@ FEED_RESULT_BY_ERR_CODE: dict[tuple[int, int], int] = {
 }
 
 
-def feed_result(result: int, err_code: int | None) -> int:
-    """The `FEED_RESULT` key for a feed outcome, `err_code` considered."""
+def feed_result(content: dict) -> int | None:
+    """The `FEED_RESULT` key for a finished feed, None without a `result`.
+
+    `err_code` is considered, and so is what came out. `result: 0` is a cycle
+    that ran to its end, not food in the bowl: a D4SH (fw 916, 2026-12-21)
+    closed a manual feed with `result: 0, err_code: 8` and 0 portions from both
+    hoppers, and its owner pressed again a minute later. The same pair beside
+    2+2 portions (three meals of that week) is a meal served, so only the
+    amounts tell the two apart.
+    """
+    result = to_int(content.get("result"), None)
+    if result is None:
+        return None
+    err_code = to_int(content.get("err_code"), None)
+    if result == 0 and err_code and feed_dispensed(content) == 0:
+        return FEED_RESULT_NOTHING_DISPENSED
     return FEED_RESULT_BY_ERR_CODE.get((result, err_code), result)
 
+
+#: `FEED_RESULT[8]`: the cycle ran and put out nothing.
+FEED_RESULT_NOTHING_DISPENSED = 8
 
 #: `FEED_RESULT` keys that say nothing came out. A feed reporting one of them
 #: beside a positive `real_amount*` contradicts its own label.
@@ -1902,7 +1919,7 @@ def feed_outcome(content: dict) -> tuple[str, str] | None:
     result = to_int(content.get("result"), None)
     if result is None:
         return None
-    key = feed_result(result, to_int(content.get("err_code"), None))
+    key = feed_result(content)
     name = FEED_RESULT.get(key)
     if name is None:
         return f"result {result}", UNVERIFIED
