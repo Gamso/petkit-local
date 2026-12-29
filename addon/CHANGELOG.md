@@ -23,6 +23,11 @@
   screen. The file can be copied alone to the computer that has Bluetooth; see
   "Without a browser" in the documentation.
 
+- **Edit a paired Bluetooth accessory** (issue #217). Its page in the panel
+  has an **Edit** section to change the device that relays it, its Bluetooth
+  address, its secret, its label, its poll interval or its scan type. Until now
+  that meant filling in the pairing form again with the same identifier.
+
 ### Fixed
 
 - **A YumShare Dual-Hopper 2's live view no longer dies after three or four
@@ -33,6 +38,9 @@
   restarts or changes address, and when the live view fails. Measured on a D4SH
   (fw 916). Each live view still costs one connection. Meal videos were never
   affected.
+
+- **"Raw parsed state JSON" on a Bluetooth accessory's page stays open.** It
+  closed again as soon as it was opened.
 
 ### Changed
 

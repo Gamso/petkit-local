@@ -299,6 +299,105 @@ async def test_a_k3_is_never_put_in_the_relay_list():
         await c.close()
 
 
+# --- editing what is already paired (issue #217) ----------------------------
+
+async def _edit_env(ble_type="w5"):
+    """Two parents on MQTT and one accessory on the first, behind the panel."""
+    bridge, reg, ble = _bridge_with("t4", ble_type=ble_type, interval=240)
+    other = reg.get_or_create(petkit_id=11, device_type="t4", serial_number="SN11")
+    other.mqtt_connected = True
+    ble.register(petkit_id=700, serial_number="Kitchen", scan_type=14, poll_seconds=600)
+    app = create_panel_app(reg, ble, EventHub(), {"capture": False}, bridge)
+    return await _client(app), bridge, ble
+
+
+def _told(bridge):
+    """`(parent, service)` for each publish: which parent heard what."""
+    return [(topic.split("/")[3], topic.rsplit("/", 1)[1]) for topic, _ in bridge._client.sent]
+
+
+async def test_editing_changes_only_what_was_sent():
+    c, bridge, ble = await _edit_env()
+    try:
+        r = await c.post("/api/ble/700", json={"poll_seconds": 14400, "secret": ""})
+        row = (await r.json())["accessories"][0]
+        assert (row["poll_seconds"], row["poll_every"]) == (14400, 14400)
+        dev = ble.get(700)
+        assert (dev.secret, dev.serial_number, dev.scan_type, dev.link_with) == (
+            "s", "Kitchen", 14, 10)
+        # The pace is ours alone: no parent has anything to refetch.
+        assert _told(bridge) == []
+    finally:
+        await c.close()
+
+
+async def test_editing_can_give_a_value_back_to_its_default():
+    """What pairing again could not do: there, an empty value means "keep"."""
+    c, _, ble = await _edit_env()
+    try:
+        await c.post("/api/ble/700", json={"poll_seconds": 0, "scan_type": 0,
+                                           "serial_number": ""})
+        dev = ble.get(700)
+        assert (dev.poll_every, dev.scan_type, dev.serial_number) == (1800, 0, "")
+    finally:
+        await c.close()
+
+
+async def test_moving_an_accessory_tells_both_parents():
+    c, bridge, ble = await _edit_env()
+    try:
+        assert (await c.post("/api/ble/700", json={"link_with": 11})).status == 200
+        assert ble.get(700).link_with == 11
+        told = _told(bridge)
+        assert len({parent for parent, _ in told}) == 2
+        assert {service for _, service in told} == {"ble_relay_update"}
+    finally:
+        await c.close()
+
+
+async def test_moving_a_k3_unlinks_it_from_the_parent_it_leaves():
+    c, bridge, _ = await _edit_env("k3")
+    try:
+        await c.post("/api/ble/700", json={"link_with": 11})
+        links = [json.loads(payload)["params"]["k3Id"] for _, payload in bridge._client.sent]
+        assert links == [0, 700]
+    finally:
+        await c.close()
+
+
+@pytest.mark.parametrize("bad", [
+    {"mac": "nope"}, {"mac": ""}, {"mac": "11:22:33:44:55:66"},    # the last is taken
+    {"link_with": 999}, {"link_with": 0}, {"poll_seconds": None}, {"poll_seconds": -5},
+    {"scan_type": "x"}, [1]])
+async def test_a_bad_edit_changes_nothing(bad):
+    c, bridge, ble = await _edit_env()
+    ble.register(ble_type="w5", petkit_id=701, mac="112233445566", link_with=10)
+    before = ble.get(700).to_dict()
+    try:
+        body = {"serial_number": "New", **bad} if isinstance(bad, dict) else bad
+        r = await c.post("/api/ble/700", json=body)
+        assert r.status == 400 and (await r.json())["error"]
+        assert ble.get(700).to_dict() == before
+        assert _told(bridge) == []
+        assert (await c.post("/api/ble/799", json={})).status == 404
+    finally:
+        await c.close()
+
+
+async def test_an_edit_survives_a_restart(tmp_path):
+    path = tmp_path / "ble_devices.json"
+    reg = DeviceRegistry()
+    reg.get_or_create(petkit_id=10, device_type="t4", serial_number="SN10")
+    ble = BLERegistry(path)
+    ble.register(ble_type="w5", petkit_id=700, mac="AABBCCDDEEFF", link_with=10)
+    c = await _client(create_panel_app(reg, ble, EventHub(), {"capture": False}, None))
+    try:
+        await c.post("/api/ble/700", json={"poll_seconds": 3600})
+    finally:
+        await c.close()
+    assert BLERegistry(path).get(700).poll_every == 3600
+
+
 # --- what pairing unlocks: a relayed frame reaching HA ----------------------
 
 class _FakePublisher:
