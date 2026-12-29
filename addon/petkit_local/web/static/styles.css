@@ -660,6 +660,12 @@ a.dev-add,
   font-weight: 650;
   overflow-wrap: anywhere;
 }
+.t-v small {
+  display: block;
+  color: var(--mut);
+  font-size: 13px;
+  font-weight: 400;
+}
 .t-v.warn {
   color: var(--warn-text);
 }

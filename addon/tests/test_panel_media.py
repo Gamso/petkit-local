@@ -900,3 +900,41 @@ async def test_timeline_filters_by_pet():
             assert bad["counts"] == everything["counts"]
         finally:
             await c.close()
+
+
+async def test_an_empty_day_says_where_the_last_event_is():
+    with tempfile.TemporaryDirectory() as tmp:
+        app, reg, device, store, *_ = _panel(tmp)
+        then = _midday() - 4 * 86400
+        await store.upsert_event({
+            "device_id": 1, "device_type": "t4", "event_type": "error_start",
+            "event_kind": "error", "ts": then, "event_uid": "e", "content_json": {}})
+        c = await _client(app)
+        try:
+            empty = await (await c.get("/api/timeline")).json()
+            assert empty["sessions"] == [] and empty["previous"]["ts"] == then
+            day = await (await c.get(f"/api/timeline?date={empty['previous']['date']}")).json()
+            assert len(day["sessions"]) == 1 and day["previous"] is None
+            other = await (await c.get("/api/timeline?device=2")).json()
+            assert other["previous"] is None, "another device's"
+        finally:
+            await c.close()
+
+
+async def test_the_pet_list_says_when_each_was_last_seen_eating_and_in_a_box():
+    with tempfile.TemporaryDirectory() as tmp:
+        app, reg, device, store, retention, pet_registry, ha_publisher, media_root = _panel(tmp)
+        pet = await pet_registry.create("Mruczek")
+        await pet_registry.create("Filemon")
+        for uid, ts, event_type, kind in (("a", 100.0, "eat_over", "feeding"),
+                                          ("b", 200.0, "pet_out", "toilet_visit")):
+            await store.upsert_event({
+                "device_id": 1, "device_type": "d4sh", "event_type": event_type, "event_kind": kind,
+                "ts": ts, "event_uid": uid, "pet_id": pet["id"], "content_json": {}})
+        c = await _client(app)
+        try:
+            seen = {p["name"]: (p["last_meal_ts"], p["last_visit_ts"])
+                    for p in (await (await c.get("/api/pets")).json())["pets"]}
+            assert seen == {"Mruczek": (100.0, 200.0), "Filemon": (None, None)}
+        finally:
+            await c.close()

@@ -21,7 +21,7 @@ from petkit_local.events.normalize import visit_day_key
 from petkit_local.http.proxy import close_proxy_session, get_proxy_session
 from petkit_local.http.server import create_app
 from petkit_local.http.appkeys import BACKGROUND_TASKS
-from petkit_local.main.lifecycle import (_seed_feed_state,
+from petkit_local.main.lifecycle import (_seed_feed_state, _seed_last_visits,
                                          _seed_visit_counts, _spawn, _stop_tasks)
 
 CONFIG = {
@@ -498,3 +498,30 @@ async def test_only_feeders_are_seeded_and_a_failing_store_does_not_stop_startup
     await _seed_feed_state(_FakeRegistry([box, feeder]), store)
     assert store.asked == [202]
     assert "feedState" not in feeder.state and "lastFeed" not in feeder.state
+
+
+# --- seeding Last Visit across a restart ---------------------------------------
+
+class _FakeVisitStore:
+    def __init__(self, last=None, raises=False):
+        self.last, self.raises = last, raises
+
+    async def device_last_visit_ts(self, device_id, device_type):
+        if self.raises:
+            raise SQLAlchemyError("db is gone")
+        return self.last
+
+
+async def test_a_restart_restores_the_last_visit_of_every_litter_box():
+    boxes = [Device(petkit_id=i, device_type=t, serial_number="SN")
+             for i, t in ((1, "t4"), (2, "t5"), (3, "d4sh"))]
+    await _seed_last_visits(_FakeRegistry(boxes), _FakeVisitStore(1_700_000_000.0))
+    assert [b.state.get("lastVisit") for b in boxes] == \
+        ["2023-11-14T22:13:20+00:00"] * 2 + [None], "a feeder has no visits"
+
+
+async def test_a_box_never_used_has_no_last_visit_and_a_dead_store_is_not_fatal():
+    box = Device(petkit_id=1, device_type="t4", serial_number="SN")
+    await _seed_last_visits(_FakeRegistry([box]), _FakeVisitStore(None))
+    await _seed_last_visits(_FakeRegistry([box]), _FakeVisitStore(raises=True))
+    assert "lastVisit" not in box.state

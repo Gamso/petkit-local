@@ -105,3 +105,43 @@ check(off(card(5)) === 0, 'both ways in the middle');
 check(off(card(0)) === 1 && off(card(10)) === 1, 'one way at each end');
 check(card(5).includes('Serve now') && !card(5).includes('Restart'), 'restart is beside the name');
 """)
+
+
+@NODE
+def test_a_count_of_nothing_gives_way_to_a_date(tmp_path):
+    _run(tmp_path, """
+const at = Date.now() / 1000 - 4 * 86400;
+const used = n => ({key: 'used_times', name: 'Times Used', value: n});
+const visit = {key: 'last_visit', name: 'Last Visit', device_class: 'timestamp', value: new Date(at * 1000).toISOString()};
+const idle = {key: 'device_status', name: 'Device Status', value: 'idle'};
+const none = overview.tiles([used(0), visit]);
+check(none.includes('4 days ago') && !none.includes('Times Used'), 'the last visit instead of 0');
+check(overview.tiles([used(0)]).includes('Times Used'), 'nothing to say instead');
+const some = overview.tiles([used(3), visit]);
+check(some.includes('Times Used') && some.includes('Last Visit'), 'both');
+const line = overview.glance({online: true, entities: [idle, used(0), visit]});
+check(line.html === 'Last visit 4 days ago', line.html);
+const fed = overview.glance({online: true, entities: [
+  {key: 'times_dispensed', value: 0}, {...visit, key: 'last_feed'}]});
+check(fed.html === 'Last fed 4 days ago', fed.html);
+""")
+
+
+@NODE
+def test_how_long_ago_is_said_in_words(tmp_path):
+    _run(tmp_path, f"""
+const core = await import({(JS_DIR / 'core.js').as_uri()!r});
+const real = Date.now;
+const now = new Date(2026, 11, 29, 9, 0).getTime();
+Date.now = () => now;
+const D = Date;
+globalThis.Date = class extends D {{ constructor(...a) {{ super(...(a.length ? a : [now])); }} static now() {{ return now; }} }};
+const ago = (...a) => core.relTime(new D(...a).getTime() / 1000);
+check(ago(2026, 11, 29, 8, 48) === '12 min ago', 'minutes');
+check(ago(2026, 11, 29, 8, 0) === '1 hour ago', 'one hour');
+check(ago(2026, 11, 28, 23, 0) === '10 hours ago', 'last night');
+check(ago(2026, 11, 28, 12, 0) === 'yesterday', ago(2026, 11, 28, 12, 0));
+check(ago(2026, 11, 25, 22, 11) === '4 days ago', 'calendar days, not 3 times 24 hours');
+check(core.relTime(0) === 'never', 'never');
+check(core.dayAndTime(new D(2026, 11, 25, 22, 11).getTime() / 1000).startsWith('Friday'), 'the day by name');
+""")

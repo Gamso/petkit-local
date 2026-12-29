@@ -674,3 +674,46 @@ async def test_last_feed_is_the_newest_feed_today_or_not(event_store: EventStore
     assert await event_store.device_last_feed_ts(7, "d4") == yesterday
     assert await event_store.device_last_feed_ts(9, "d4") is None
     assert await event_store.device_last_feed_ts(7, "t4") is None
+
+
+# --- when it last happened ---------------------------------------------------
+
+def _row(uid, ts, event_type, kind, **extra):
+    return {"device_id": 7, "device_type": "d4sh", "event_type": event_type,
+            "event_kind": kind, "ts": ts, "event_uid": uid, "content_json": "{}", **extra}
+
+
+async def test_a_boxs_last_visit_is_the_newest_one_however_old(event_store: EventStore):
+    old = time.time() - 5 * 86400
+    box = {"device_id": 9, "device_type": "t4"}
+    await event_store.upsert_event(_row("v1", old - 60, "pet_out", "toilet_visit", **box))
+    await event_store.upsert_event(_row("v2", old, "pet_out", "toilet_visit", **box))
+    # Somebody walked in and out: the start of a visit is not one.
+    await event_store.upsert_event(_row("v3", old + 60, "pet_in", "toilet_visit", **box))
+    assert await event_store.device_last_visit_ts(9, "t4") == old
+    assert await event_store.device_last_visit_ts(8, "t4") is None
+
+
+async def test_a_pets_last_meal_is_found_on_any_report_of_the_episode(event_store: EventStore):
+    now = time.time()
+    await event_store.upsert_event(_row("a", now - 300, "eat_over", "feeding", pet_id=1, related_event="e1"))
+    # Named by the recognition report of the same episode, not by the meal's own.
+    await event_store.upsert_event(_row("b", now - 200, "eat_over", "feeding", related_event="e2"))
+    await event_store.upsert_event(_row("c", now - 201, "pet_discern", "pet", pet_id=1, related_event="e2"))
+    # Another pet's meal, beside which the first one was seen.
+    await event_store.upsert_event(_row("d", now - 100, "eat_over", "feeding", pet_id=2, related_event="e3"))
+    await event_store.upsert_event(_row("e", now - 101, "pet_discern", "pet", pet_id=1, related_event="e3"))
+    # A meal served is not a meal eaten.
+    await event_store.upsert_event(_row("f", now, "feed_over", "feeding", pet_id=1, related_event="e4"))
+    assert await event_store.pet_last_meal_ts(1) == now - 200
+    assert await event_store.pet_last_meal_ts(3) is None
+
+
+async def test_the_last_event_before_a_day_ignores_what_the_timeline_hides(event_store: EventStore):
+    await event_store.upsert_event(_row("a", 100.0, "eat_over", "feeding", pet_id=1))
+    await event_store.upsert_event(_row("b", 200.0, "feed_over", "feeding"))
+    await event_store.upsert_event(_row("c", 300.0, "x", "system"))
+    assert await event_store.last_event_ts(400.0) == 200.0
+    assert await event_store.last_event_ts(200.0) == 100.0
+    assert await event_store.last_event_ts(400.0, pet_id=1) == 100.0
+    assert await event_store.last_event_ts(400.0, device_id=8) is None

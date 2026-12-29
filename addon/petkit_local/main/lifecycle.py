@@ -12,6 +12,7 @@ import logging
 import os
 import ssl
 from collections.abc import Coroutine
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
@@ -113,6 +114,26 @@ async def _seed_visit_counts(registry: Any, event_store: Any) -> None:
         device.state["usedTimes"] = count
         log.info("Seeded Times Used for %s %s from the event store: %d today",
                  device.device_type, device.petkit_id, count)
+
+
+async def _seed_last_visits(registry: Any, event_store: Any) -> None:
+    """Restore Last Visit, which every litter box loses at a restart.
+
+    Every model, unlike `_seed_visit_counts`: none of them reports when it was
+    last used, only that it is being used.
+    """
+    for device in registry.all():
+        if not device.is_litter:
+            continue
+        try:
+            last = await event_store.device_last_visit_ts(device.petkit_id, device.device_type)
+        except SQLAlchemyError:
+            log.warning("Could not seed Last Visit for %s %s; it will be known from "
+                        "the next visit", device.device_type, device.petkit_id,
+                        exc_info=True)
+            continue
+        if last is not None:
+            device.state["lastVisit"] = datetime.fromtimestamp(last, timezone.utc).isoformat()
 
 
 async def _seed_feed_state(registry: Any, event_store: Any) -> None:
@@ -244,6 +265,7 @@ async def start_background(services: Services, app_instance: web.Application) ->
     # nothing has read the state yet. A feeder's day of feeds and its Last Feed
     # are in the same position.
     await _seed_visit_counts(registry, event_store)
+    await _seed_last_visits(registry, event_store)
     await _seed_feed_state(registry, event_store)
 
     # Web panel, over HTTP only, and deliberately not served a SECOND time on

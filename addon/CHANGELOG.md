@@ -53,12 +53,22 @@
   shows one line per thing that happened instead of one per request, with filters
   for problems, commands and media, and can be paused. Recording it to files is
   on the same page, no longer in Settings.
+- **The panel says when something last happened** (issue #238) where it only had a
+  count for today: "Last visit 4 days ago" instead of "Times Used 0" on a
+  litter box and in the list, when a pet last ate and last used a box on its
+  card, and on an empty day of the Timeline a button to the last day that has
+  something.
 - **Settings come one section at a time** (issue #230): PetKit cloud, Phone app
   access, Recordings, Import configuration and Server. What only matters in
   proxy mode is folded until it is on.
 - **Add a device works on a panel without HTTPS** (issue #230). It now starts with
   a choice: this browser, or one command to run on any computer with Bluetooth
   near the device. The page writes the command and has the script to download.
+
+### Fixed
+
+- **Last Visit is no longer forgotten at a restart.** A litter box said nothing
+  until the next visit, which can be days away for a cat that goes outside.
 
 ## 2.7.0 — 2026-12-29
 

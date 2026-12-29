@@ -38,15 +38,38 @@ const ESC_MAP = {
 };
 const esc = s => (s == null ? '' : String(s)).replace(/[&<>"'\/]/g, c => ESC_MAP[c]);
 const fmtTs = t => (t ? new Date(t * 1000).toLocaleTimeString() : '—');
+//: Local calendar days between then and now: 0 today, 1 yesterday. Counted at
+//: noon, so a day of 23 or 25 hours is still one.
+function daysAgo(t) {
+  const noon = d => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12);
+  return Math.round((noon(new Date()) - noon(new Date(t * 1000))) / 86400000);
+}
 function relTime(t) {
   if (!t) return 'never';
   const s = Math.max(0, Math.floor(Date.now() / 1000 - t));
   if (s < 2) return 'just now';
   if (s < 60) return s + 's ago';
-  if (s < 3600) return Math.floor(s / 60) + 'm ago';
-  if (s < 86400) return Math.floor(s / 3600) + 'h ago';
-  return Math.floor(s / 86400) + 'd ago';
+  if (s < 3600) return Math.floor(s / 60) + ' min ago';
+  const days = daysAgo(t);
+  // Last evening is "10 hours ago" until it is a full half day away.
+  if (days < 1 || s < 43200) {
+    const h = Math.floor(s / 3600);
+    return h + (h > 1 ? ' hours ago' : ' hour ago');
+  }
+  return days > 1 ? days + ' days ago' : 'yesterday';
 }
+const clock = t =>
+  new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+// "Friday 25 December, 22:11": the panel's words are English, the clock is the
+// browser's.
+const dayAndTime = t =>
+  new Date(t * 1000).toLocaleDateString('en-GB', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  }) +
+  ', ' +
+  clock(t);
 function fmtBytes(n) {
   if (n == null) return '—';
   if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
@@ -91,4 +114,4 @@ function toast(msg) {
   t._t = setTimeout(() => t.classList.remove('show'), 2600);
 }
 
-export { BASE, api, esc, fmtTs, relTime, fmtBytes, copyText, toast };
+export { BASE, api, esc, fmtTs, relTime, daysAgo, clock, dayAndTime, fmtBytes, copyText, toast };

@@ -1176,7 +1176,18 @@ class EventStore:
         `device_feeds_today`: a restart before the first meal of the day would
         otherwise blank a sensor that has a perfectly good answer.
         """
-        types = codes.feed_done_event_types(device_type)
+        return await self._device_last_ts(device_id, codes.feed_done_event_types(device_type))
+
+    async def device_last_visit_ts(self, device_id: int, device_type: str) -> float | None:
+        """When this box was last used, today or not; None if never.
+
+        Backs Last Visit across a restart. Pets that go outside leave a box
+        unused for days, so its last visit is often older than the add-on's
+        last start.
+        """
+        return await self._device_last_ts(device_id, codes.visit_summary_event_types(device_type))
+
+    async def _device_last_ts(self, device_id: int, types: list[str]) -> float | None:
         if not types:
             return None
         async with self._read() as session:
@@ -1184,6 +1195,37 @@ class EventStore:
                 select(func.max(Event.ts)).where(
                     Event.device_id == device_id,
                     Event.event_type.in_(types)))
+
+    async def pet_last_meal_ts(self, pet_id: int) -> float | None:
+        """When this pet last finished eating at a camera feeder; None if never seen.
+
+        The feeder often names the pet on another report of the same episode
+        (`events/sessions.py` fills it down the same way), so any report of the
+        episode naming it counts.
+        """
+        named = select(Event.related_event).where(
+            Event.pet_id == pet_id, Event.related_event.is_not(None),
+            Event.related_event != "")
+        async with self._read() as session:
+            return await session.scalar(
+                select(func.max(Event.ts)).where(
+                    Event.event_kind == codes.KIND_FEEDING,
+                    Event.event_type.in_(codes.pet_meal_event_types()),
+                    or_(Event.pet_id == pet_id,
+                        Event.pet_id.is_(None) & Event.related_event.in_(named))))
+
+    async def last_event_ts(self, before_ts: float, device_id: int | None = None,
+                            pet_id: int | None = None) -> float | None:
+        """The newest event the Timeline would show from before `before_ts`."""
+        stmt = select(func.max(Event.ts)).where(
+            Event.ts < before_ts,
+            or_(Event.event_kind.is_(None), Event.event_kind != codes.KIND_SYSTEM))
+        if device_id is not None:
+            stmt = stmt.where(Event.device_id == device_id)
+        if pet_id is not None:
+            stmt = stmt.where(Event.pet_id == pet_id)
+        async with self._read() as session:
+            return await session.scalar(stmt)
 
     async def pets_for_device(self, device_id: int) -> list[dict[str, Any]]:
         """Pets linked to one device, filtered in Python rather than in SQL.

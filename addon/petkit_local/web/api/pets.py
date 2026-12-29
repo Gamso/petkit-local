@@ -54,7 +54,8 @@ _WEIGHT_CHART_VISITS = 500
 async def api_pets_list_create(request: web.Request) -> web.Response:
     """List the pets, or create one.
 
-    GET answers `{"pets": [...]}`, POST `{"pet": {...}}`. A `name` is required;
+    GET answers `{"pets": [...]}`, each with when it last used a litter box and
+    last ate (`last_visit_ts`, `last_meal_ts`, null for never seen); POST `{"pet": {...}}`. A `name` is required;
     unparseable `device_ids` degrade to "no devices" rather than failing the
     create, since the link can be fixed afterwards. A new pet is immediately
     published to HA as its own virtual device.
@@ -64,7 +65,12 @@ async def api_pets_list_create(request: web.Request) -> web.Response:
         return web.json_response({"error": "pet registry not available"}, status=400)
 
     if request.method == "GET":
-        return web.json_response({"pets": list((await _pets_by_id(request)).values())})
+        pets = list((await _pets_by_id(request)).values())
+        store = request.app.get(EVENT_STORE)
+        for pet in pets if store is not None else []:
+            pet["last_visit_ts"] = (await store.pet_visit_stats(pet["id"]))["last_visit_ts"]
+            pet["last_meal_ts"] = await store.pet_last_meal_ts(pet["id"])
+        return web.json_response({"pets": pets})
 
     body = await _json_body(request)
 

@@ -1,4 +1,4 @@
-import { api, esc, relTime } from './core.js';
+import { api, clock, dayAndTime, daysAgo, esc, relTime } from './core.js';
 import { fmtEntityValue } from './format.js';
 import { help } from './help.js';
 import { icon } from './icons.js';
@@ -19,6 +19,7 @@ const TILE_KEYS = [
   'litter_percent',
   'waste_bin',
   'used_times',
+  'last_visit',
   'food_low',
   'times_dispensed',
   'desiccant_days',
@@ -49,17 +50,30 @@ const MAX_TILES = 6;
 const isProblem = e =>
   e.component === 'binary_sensor' && ['problem', 'battery'].includes(e.device_class);
 
+//: When a timestamp entity says it was, in seconds; 0 for anything else.
+function momentOf(e) {
+  if (!e || !has(e) || e.device_class !== 'timestamp') return 0;
+  const t = typeof e.value === 'number' ? e.value : Date.parse(e.value) / 1000;
+  return isFinite(t) ? t : 0;
+}
+//: A count for today, and what says when it last happened. A zero tells less
+//: than a date, so it gives way to one.
+const LAST_OF = { used_times: 'last_visit', times_dispensed: 'last_feed' };
+const saidByDate = (e, ents) =>
+  LAST_OF[e.key] && Number(e.value) === 0 && momentOf(ents.find(x => x.key === LAST_OF[e.key]));
+
 function tileValue(e) {
   if (isProblem(e)) return isOn(e) ? 'Needs attention' : 'OK';
-  if (e.device_class === 'timestamp') {
-    const t = typeof e.value === 'number' ? e.value : Date.parse(e.value) / 1000;
-    if (isFinite(t)) return esc(relTime(t));
-  }
+  const t = momentOf(e);
+  if (t)
+    return `${esc(relTime(t))}<small>${esc(daysAgo(t) ? dayAndTime(t) : 'at ' + clock(t))}</small>`;
   return fmtEntityValue(e);
 }
 
 function tiles(ents) {
-  const picked = TILE_KEYS.map(k => ents.find(e => e.key === k)).filter(e => e && has(e));
+  const picked = TILE_KEYS.map(k => ents.find(e => e.key === k)).filter(
+    e => e && has(e) && !saidByDate(e, ents),
+  );
   if (!picked.length) return '';
   return `<div class="readings">${picked
     .slice(0, MAX_TILES)
@@ -139,11 +153,16 @@ function glance(d) {
   const plain = e => fmtEntityValue(e).replace(/<[^>]*>/g, '');
   const bits = [];
   const status = get('device_status');
-  if (status) bits.push(plain(status));
+  const visit = momentOf(get('last_visit'));
+  // Idle is what a box is nearly always doing; when it was last used is news.
+  if (status && !(visit && plain(status) === 'idle')) bits.push(plain(status));
+  if (visit) bits.push('last visit ' + relTime(visit));
   const litter = get('litter_percent');
   if (litter) bits.push('litter ' + plain(litter));
   const served = get('times_dispensed');
-  if (served) bits.push('fed ' + plain(served) + '× today');
+  const fed = momentOf(get('last_feed'));
+  if (served && Number(served.value)) bits.push('fed ' + plain(served) + '× today');
+  else if (fed) bits.push('last fed ' + relTime(fed));
   for (const [k, label] of [
     ['w5_filter', 'filter'],
     ['ctw3_filter', 'filter'],
