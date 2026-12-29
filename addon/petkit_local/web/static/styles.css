@@ -44,6 +44,10 @@
   --ok: #16a34a;
   --bad: #ef4444;
   --warn: #f59e0b;
+  /* The Timeline's ribbon: told apart by colour-blind eyes too. */
+  --food: #008a17;
+  --water: #257de0;
+  --litter: #ee7fac;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -57,6 +61,9 @@
     --sel: #12303f;
     --warn-text: #fbbf24;
     --violet: #c4b5fd;
+    --food: #0aac23;
+    --water: #338ced;
+    --litter: #e24d8b;
   }
 }
 /* ==== BASE ==== */
@@ -1987,6 +1994,167 @@ summary.tl-item:hover {
 }
 .tl-sum b {
   font-size: 17px;
+}
+/* The day at a glance: a line per pet and per device, over 24 hours. */
+.rb-lane {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+  padding: 5px 0;
+}
+.rb-who {
+  min-width: 0;
+}
+.rb-who span {
+  font-weight: 600;
+}
+.rb-who small {
+  display: block;
+  color: var(--mut);
+  font-size: 12px;
+}
+.rb-who small b {
+  color: var(--fg);
+}
+.rb-track {
+  position: relative;
+  height: 30px;
+  border-radius: 6px;
+  background:
+    linear-gradient(var(--line), var(--line)) 25% 0 / 1px 100% no-repeat,
+    linear-gradient(var(--line), var(--line)) 50% 0 / 1px 100% no-repeat,
+    linear-gradient(var(--line), var(--line)) 75% 0 / 1px 100% no-repeat,
+    var(--card2);
+}
+/* A mark is wider to the pointer than to the eye. */
+.rb-m {
+  position: absolute;
+  top: 0;
+  width: 14px;
+  height: 100%;
+  margin-left: -7px;
+}
+.rb-m::before,
+.rb-k {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 16px;
+  border-radius: 4px;
+  background: var(--mark);
+}
+.rb-m::before {
+  position: absolute;
+  top: 7px;
+  left: 3px;
+  box-shadow: 0 0 0 1px var(--card2);
+}
+.rb-m:hover::before {
+  outline: 2px solid var(--link);
+}
+.food {
+  --mark: var(--food);
+}
+.water {
+  --mark: var(--water);
+}
+.litter {
+  --mark: var(--litter);
+}
+.problem {
+  --mark: var(--warn);
+}
+.seen {
+  --mark: var(--mut);
+}
+.held {
+  --mark: var(--card2);
+}
+/* Shape as well as colour: a passage is a tick, a problem a diamond, a meal held
+   back an empty one. */
+.rb-m.held::before,
+.rb-k.held {
+  border: 2px solid var(--food);
+}
+.rb-m.seen::before,
+.rb-k.seen {
+  width: 2px;
+  border-radius: 1px;
+}
+.rb-m.seen::before {
+  left: 6px;
+  box-shadow: none;
+}
+.rb-m.problem::before,
+.rb-k.problem {
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+  transform: rotate(45deg);
+}
+.rb-m.problem::before {
+  top: 9px;
+  left: 1px;
+}
+.rb-now {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px dashed var(--mut);
+}
+.rb-axis {
+  padding: 0;
+}
+.rb-hours {
+  position: relative;
+  height: 18px;
+  color: var(--mut);
+  font-size: 11px;
+}
+.rb-hours span {
+  position: absolute;
+  transform: translateX(-50%);
+}
+.rb-hours span:first-child {
+  transform: none;
+}
+.rb-hours span:last-child {
+  transform: translateX(-100%);
+}
+.rb-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 8px;
+  color: var(--mut);
+  font-size: 12px;
+}
+.rb-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.rb-k {
+  height: 12px;
+}
+@media (max-width: 760px) {
+  .rb-lane {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .rb-who {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 10px;
+  }
+  .rb-who small {
+    text-align: right;
+  }
+  .rb-axis .rb-who {
+    display: none;
+  }
 }
 .tl-film-box {
   display: block;

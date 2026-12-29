@@ -312,9 +312,10 @@ def test_err_code_is_not_rendered_with_the_result_table():
 
 def test_a_meal_that_dispensed_is_not_called_skipped():
     fields = decode.decode_content("feed_over", D4SH_TRIMMED_MEAL, "d4sh")
-    assert _field(fields, "result").text == "result 10"
+    assert _field(fields, "result").text == "incomplete (result 10)"
     assert _field(fields, "result").grade == codes.CONFLICTED
-    assert decode.event_label("feed_over", D4SH_TRIMMED_MEAL, "d4sh") == "Feeding result 10"
+    assert decode.event_label("feed_over", D4SH_TRIMMED_MEAL, "d4sh") == \
+        "Feeding incomplete (result 10)"
 
 
 def test_a_meal_that_put_out_nothing_is_still_a_skip():

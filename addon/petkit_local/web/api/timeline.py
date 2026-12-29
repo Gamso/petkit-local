@@ -16,6 +16,7 @@ from typing import Any
 from aiohttp import web
 
 from petkit_local.events import codes, decode, ingest
+from petkit_local.events.sessions import served_amounts
 from petkit_local.utils.coerce import to_int
 from petkit_local.utils.timeutil import local_day_bounds, local_offset_hours
 from petkit_local.web.api._common import _pet_fields, _pets_by_id
@@ -114,6 +115,8 @@ async def api_timeline(request: web.Request) -> web.Response:
             # Confirmed facts worth putting on the card itself: waste weight,
             # litter level, a named fault. Everything else stays in Debug info.
             "bits": decode.summary_bits(s.get("event_type"), content),
+            # What a finished meal put out; None on every other card.
+            "served": served_amounts(s, device_type),
             "sub_events": sub_events,
             "media": _session_media_urls(s.get("media") or [], media_root),
         })

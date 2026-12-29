@@ -5,6 +5,7 @@ import { mediaThumbs, mediaUrl, observeLazyVideos, thumbUrl, _has } from './medi
 import { parts } from './route.js';
 import {
   dayItems,
+  isPassing,
   summaryHtml,
   factsHtml,
   kindTag,
@@ -298,7 +299,9 @@ async function loadTimeline() {
   TL_PETS = pets;
   setMarkup(
     list.querySelector('#tlSummary'),
-    TL_FILTER === 'all' && !TL_PET ? summaryHtml(TL_SESSIONS) : '',
+    TL_FILTER === 'all'
+      ? summaryHtml(TL_SESSIONS, TL_DATE === todayLocal() ? new Date() : null)
+      : '',
   );
   // Only worth repeating the device name per row when there's more than one.
   const s = selected();
@@ -343,11 +346,13 @@ const named = () => {
 };
 function selected() {
   const id = named();
-  return (
-    TL_SESSIONS.find(s => s.id === id) ||
-    [...TL_SESSIONS].sort((a, b) => shownAt(b) - shownAt(a)).find(s => s.media && _has(s.media)) ||
-    null
+  const asked = TL_SESSIONS.find(s => s.id === id);
+  if (asked) return asked;
+  const filmed = TL_SESSIONS.filter(s => s.media && _has(s.media)).sort(
+    (a, b) => shownAt(b) - shownAt(a),
   );
+  // Not a passage, which the list keeps folded, unless there is nothing else.
+  return filmed.find(s => !isPassing(s)) || filmed[0] || null;
 }
 //: Which of a session's videos is shown, by session id.
 const TL_SOURCE = new Map();
