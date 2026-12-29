@@ -16,6 +16,7 @@
  *   LOG           the live traffic view and the device-log viewer
  *   TIMELINE      the day view, its time gutter and media tiles
  *   MODAL         the media lightbox
+ *   SEARCH        the search box, and the outline on what it found
  *   RESPONSIVE    the narrow-screen overrides that are not inline above
  *   HELP          the `?` popover, parented to <body>
  *
@@ -2541,6 +2542,117 @@ table.tl-dbgt td:first-child {
 .devpanel > .back {
   display: none;
 }
+/* ==== SEARCH ==== */
+#findOpen {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card2);
+  color: var(--mut);
+  font: inherit;
+  cursor: pointer;
+}
+#findOpen:hover {
+  color: var(--fg);
+}
+#findOpen kbd {
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  font: inherit;
+  font-size: 11px;
+}
+#find {
+  width: min(600px, calc(100vw - 24px));
+  max-width: none;
+  max-height: none;
+  margin: 10vh auto auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--fg);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 28%);
+}
+#find::backdrop {
+  background: rgb(0 0 0 / 40%);
+}
+.find-box {
+  display: flex;
+  flex-direction: column;
+  max-height: 70vh;
+}
+.find-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+/* 16px: a phone zooms the page into any smaller field. */
+.find-top input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: 16px;
+}
+#findList {
+  margin: 0;
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+#findList:empty {
+  display: none;
+}
+#findList li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 5px 10px;
+  border-radius: 9px;
+  cursor: pointer;
+}
+#findList li:hover {
+  background: rgba(127, 127, 127, 0.1);
+}
+#findList li.on {
+  background: var(--sel);
+}
+#findList b {
+  display: block;
+  font-weight: 600;
+}
+#findList small {
+  color: var(--mut);
+}
+#findNote {
+  margin: 0;
+  padding: 16px;
+}
+/* The control a search led to, for a moment. */
+.found {
+  outline: 2px solid var(--link);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+@media (max-width: 960px) {
+  #findOpen span,
+  #findOpen kbd {
+    display: none;
+  }
+}
 /* ==== RESPONSIVE ==== */
 @media (max-width: 760px) {
   body {
@@ -2598,6 +2710,14 @@ table.tl-dbgt td:first-child {
     display: block;
   }
   /* The details take the screen, above the bar; Back is what closes them. */
+  #find {
+    width: calc(100vw - 16px);
+    margin-top: 8px;
+  }
+  /* Half the screen: the rest is under the keyboard. */
+  .find-box {
+    max-height: 55vh;
+  }
   #tlSide {
     display: none;
   }
