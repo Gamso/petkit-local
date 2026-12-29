@@ -12,7 +12,6 @@ import logging
 import os
 import ssl
 from collections.abc import Coroutine
-from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
@@ -24,8 +23,11 @@ from petkit_local.app_api import appkeys as app_keys
 from petkit_local.app_api.server import create_app_api
 from petkit_local.devices.liveness import offline_watchdog
 from petkit_local.devices.state_parsers import reports_used_times
-from petkit_local.events.ingest import _MODULE_TYPE_TO_CATEGORY, backfill_event_rows
-from petkit_local.events.normalize import seed_feed_state, visit_day_key
+from petkit_local.events import codes
+from petkit_local.events.ingest import (_MODULE_TYPE_TO_CATEGORY, backfill_event_rows,
+                                        content_of_row)
+from petkit_local.events.normalize import (remembered_event_types, seed_feed_state,
+                                           seed_last_event, visit_day_key)
 from petkit_local.ha.timezone_sync import timezone_sync_loop
 from petkit_local.http import appkeys as device_keys
 from petkit_local.http.bucket import create_bucket_app
@@ -116,24 +118,31 @@ async def _seed_visit_counts(registry: Any, event_store: Any) -> None:
                  device.device_type, device.petkit_id, count)
 
 
-async def _seed_last_visits(registry: Any, event_store: Any) -> None:
-    """Restore Last Visit, which every litter box loses at a restart.
+async def _seed_last_events(registry: Any, event_store: Any, pet_registry: Any) -> None:
+    """Restore Last Cleaned, Last Visit, Last Pet and Pet Weight, and a W7H's
+    last deep clean: what only an event says, which a restart would forget.
 
-    Every model, unlike `_seed_visit_counts`: none of them reports when it was
-    last used, only that it is being used.
+    Pets that go outside leave a box unused for days, so the event behind them
+    is often older than the add-on's last start. Every model, unlike
+    `_seed_visit_counts`: none reports when it was last used.
     """
     for device in registry.all():
-        if not device.is_litter:
-            continue
         try:
-            last = await event_store.device_last_visit_ts(device.petkit_id, device.device_type)
+            for types in remembered_event_types(device.device_type).values():
+                row = await event_store.device_last_event(device.petkit_id, types)
+                if row is None:
+                    continue
+                seed_last_event(device, row["event_type"], content_of_row(row), row["ts"])
+                if row["event_kind"] == codes.KIND_TOILET:
+                    # As `PetRegistry.attribute_event` sets it: None for a visit
+                    # nobody could name.
+                    pet = (await pet_registry.get(row["pet_id"])
+                           if row["pet_id"] is not None else None)
+                    device.state["lastPet"] = pet["name"] if pet else None
         except SQLAlchemyError:
-            log.warning("Could not seed Last Visit for %s %s; it will be known from "
-                        "the next visit", device.device_type, device.petkit_id,
+            log.warning("Could not seed the last events of %s %s; they will be known "
+                        "from the next ones", device.device_type, device.petkit_id,
                         exc_info=True)
-            continue
-        if last is not None:
-            device.state["lastVisit"] = datetime.fromtimestamp(last, timezone.utc).isoformat()
 
 
 async def _seed_feed_state(registry: Any, event_store: Any) -> None:
@@ -265,7 +274,7 @@ async def start_background(services: Services, app_instance: web.Application) ->
     # nothing has read the state yet. A feeder's day of feeds and its Last Feed
     # are in the same position.
     await _seed_visit_counts(registry, event_store)
-    await _seed_last_visits(registry, event_store)
+    await _seed_last_events(registry, event_store, pet_registry)
     await _seed_feed_state(registry, event_store)
 
     # Web panel, over HTTP only, and deliberately not served a SECOND time on

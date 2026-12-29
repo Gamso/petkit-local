@@ -71,8 +71,10 @@
 
 ### Fixed
 
-- **Last Visit is no longer forgotten at a restart.** A litter box said nothing
-  until the next visit, which can be days away for a cat that goes outside.
+- **A litter box no longer forgets its last visit and cleaning at a restart**
+  (issue #246): Last Visit, Last Cleaned, Last Pet and Pet Weight said nothing
+  until the next one, which can be days away for a cat that goes outside. The
+  same goes for the last deep clean of an EverSweet Ultra.
 
 ## 2.7.0 — 2026-12-29
 

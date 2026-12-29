@@ -5,6 +5,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from petkit_local.events import codes
 from petkit_local.events.store import EventStore
 from petkit_local.utils.timeutil import local_day_start
 
@@ -690,8 +691,10 @@ async def test_a_boxs_last_visit_is_the_newest_one_however_old(event_store: Even
     await event_store.upsert_event(_row("v2", old, "pet_out", "toilet_visit", **box))
     # Somebody walked in and out: the start of a visit is not one.
     await event_store.upsert_event(_row("v3", old + 60, "pet_in", "toilet_visit", **box))
-    assert await event_store.device_last_visit_ts(9, "t4") == old
-    assert await event_store.device_last_visit_ts(8, "t4") is None
+    types = codes.visit_summary_event_types("t4")
+    assert (await event_store.device_last_event(9, types))["ts"] == old
+    assert await event_store.device_last_event(8, types) is None
+    assert await event_store.device_last_event(9, []) is None
 
 
 async def test_a_pets_last_meal_is_found_on_any_report_of_the_episode(event_store: EventStore):
