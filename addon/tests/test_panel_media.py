@@ -709,6 +709,24 @@ async def test_an_error_pair_is_one_card_and_counts_as_a_fault():
             # The "cleared" half is a step of the same card, not a lost row.
             assert [s["label"] for s in card["sub_events"]] == \
                 ["Error cleared - hall sensor (B)"]
+            assert card["advice"] == "", "it is over: nothing to try"
+        finally:
+            await c.close()
+
+
+async def test_a_fault_still_there_says_what_to_try():
+    with tempfile.TemporaryDirectory() as tmp:
+        app, reg, device, store, *_ = _panel(tmp)
+        await store.upsert_event({
+            "device_id": 1, "device_type": "t4", "event_type": "error_start",
+            "event_kind": "error", "ts": _midday(), "related_event": "e1",
+            "event_uid": "e1:error_start", "content_json": {"err": "hallB"},
+        })
+        c = await _client(app)
+        try:
+            card = (await (await c.get("/api/timeline")).json())["sessions"][0]
+            assert card["label"] == "Error - the waste bin is not in place"
+            assert card["advice"] == "Push the waste bin all the way in."
         finally:
             await c.close()
 

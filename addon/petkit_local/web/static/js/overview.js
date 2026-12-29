@@ -82,8 +82,12 @@ function alerts(d) {
       title: 'This device is offline',
       text: `Last heard from it ${relTime(d.last_seen)}. What is shown below is what it said then.`,
     });
+  // An accessory has no `faults`: its error is one entity, worded by itself.
   const err = ents.find(e => e.key === 'error');
-  if (err && has(err) && String(err.value) !== '0')
+  if ((d.faults || []).length)
+    for (const f of d.faults)
+      out.push({ title: f.text, text: f.advice || 'A fault the device reports itself.' });
+  else if (err && has(err) && String(err.value) !== '0')
     out.push({ title: 'The device reports a fault', html: fmtEntityValue(err) });
   for (const e of ents) {
     if (isProblem(e) && isOn(e))

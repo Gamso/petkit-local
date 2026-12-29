@@ -2068,6 +2068,77 @@ def error_flag_names(err: object) -> list[str]:
     return [part.strip() for part in str(err).split(",") if part.strip()]
 
 
+@dataclass(frozen=True)
+class FaultHelp:
+    """What a fault means to somebody standing in front of the device.
+
+    `cause` finishes the sentence "Error: ..." and is empty when nobody knows
+    more than the flag's own name. `advice` is ours, not PetKit's: the ordinary
+    thing to look at first, and never a claim about what broke.
+    """
+    cause: str = ""
+    advice: str = ""
+
+
+_RESTART = "Restart the device. If the fault comes back, unplug it for a minute."
+_POWER = "Check the power adapter and its cable."
+
+#: Which part a litter box's Hall sensors watch, only where somebody saw it. On
+#: a Pura Max (t4) hallT is the side cover (a Pura Max 2, and
+#: dwyschka/localkit#14) and hallB the waste bin (the same Pura Max 2). Nobody
+#: confirmed hallL, nor these letters on another box, so those keep the sensor's
+#: name and only say where to look.
+_LITTER_PARTS = FaultHelp(
+    advice="Check that every cover is closed and the waste bin is pushed all the way in.")
+
+#: Family -> flag -> help, first match wins. Keyed like `ERROR_FLAGS`, for the
+#: same reason: one letter does not name the same part on two models.
+FAULT_HELP: tuple[tuple[frozenset[str], dict[str, FaultHelp]], ...] = (
+    (frozenset({"t4"}), {
+        "hallT": FaultHelp("the side cover is not closed", "Close the side cover."),
+        "hallB": FaultHelp("the waste bin is not in place",
+                           "Push the waste bin all the way in."),
+        "hallL": _LITTER_PARTS,
+    }),
+    (LITTER, {"hallL": _LITTER_PARTS, "hallT": _LITTER_PARTS, "hallB": _LITTER_PARTS}),
+    (FEEDER_CAMERA, {
+        "DC": FaultHelp(advice=_POWER),
+        "sys": FaultHelp(advice=_RESTART),
+        "rtc_c": FaultHelp(advice=_RESTART),
+        "moto": FaultHelp(
+            advice="Unplug the feeder, check that no food is jammed, then plug it back in."),
+        "blk_f": FaultHelp(advice="Look for food stuck in the outlet and remove it."),
+        "blk_d": FaultHelp(advice="Look for food stuck in the outlet and remove it."),
+        "camera": FaultHelp(advice=_RESTART),
+        "serial": FaultHelp(advice=_RESTART),
+    }),
+    (FOUNTAIN_NEXT_GEN, {
+        "DC": FaultHelp(advice=_POWER),
+        "mcu": FaultHelp(advice=_RESTART),
+        "rtc": FaultHelp(advice=_RESTART),
+        "cameraL": FaultHelp(advice=_RESTART),
+        "cameraE": FaultHelp(advice=_RESTART),
+        "taryL": FaultHelp(advice="Put the drinking tray back in place."),
+        "taryO": FaultHelp(advice="Put the drinking tray back in place."),
+        "tankCU": FaultHelp(advice="Put the clean water tank back in place."),
+        "tankDU": FaultHelp(advice="Put the waste tank back in place."),
+        "tankCL": FaultHelp(advice="Fill the clean water tank."),
+        "tankDF": FaultHelp(advice="Empty the waste tank."),
+        # The one fault only a command clears: see `cycM` in the table above.
+        "cycM": FaultHelp(advice="Press Reset Circulation Pump."),
+    }),
+)
+
+
+def fault_help(flag: str, device_type: str | None = None) -> FaultHelp:
+    """What `flag` means on this model and what to try; empty when unknown."""
+    codename = (device_type or "").lower()
+    for members, table in FAULT_HELP:
+        if codename in members:
+            return table.get(flag, FaultHelp())
+    return FaultHelp()
+
+
 # --- NS8: BLE accessory opcodes -------------------------------------------
 # The `cmd` of a frame between a fountain and the parent relaying it: the MQTT
 # `cmd` beside `thing/service/ble`'s data and `ble_response`'s payload, and the

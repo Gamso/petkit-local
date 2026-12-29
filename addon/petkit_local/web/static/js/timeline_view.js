@@ -64,7 +64,9 @@ function factsHtml(s) {
     const m = String(b).match(/^(\D+?)\s+(\d.*)$/);
     facts.push(m ? `${esc(m[1])} <b>${esc(m[2])}</b>` : esc(b));
   }
-  return facts.map(f => `<span class="tl-nb">${f}</span>`).join(' · ');
+  // What to try about a fault: a sentence, so it wraps like one.
+  const advice = s.advice ? [`<span>${esc(s.advice)}</span>`] : [];
+  return [...facts.map(f => `<span class="tl-nb">${f}</span>`), ...advice].join(' · ');
 }
 
 // What a session was, said of the animal when the device named it and as the

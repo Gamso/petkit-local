@@ -366,3 +366,41 @@ def test_a_completion_does_not_name_a_family_flag():
     label = decode.event_label("disinfect_over",
                                {"start_reason": 2, "result": 16, "err": "cycM"}, "w7h")
     assert label == "Manual deep cleaning aborted (water not hot enough)"
+
+
+# --- faults in plain words, for the panel -----------------------------------
+
+@pytest.mark.parametrize("event_type, err, device_type, label", [
+    ("error_start", "hallB", "t4", "Error - the waste bin is not in place"),
+    ("error_start", "hallT", "T4", "Error - the side cover is not closed"),
+    ("error_over", "hallB", "t4", "Error cleared - the waste bin is not in place"),
+    # Nobody confirmed the letters on another box, so its sensor keeps its name.
+    ("error_start", "hallB", "t5", "Error - hall sensor (B)"),
+    ("error_start", "hallL", "t4", "Error - hall sensor (L)"),
+    ("error_start", "blk_d", "d4sh", "Error - dispensing blocked"),
+    ("error_start", 256, "t4", "Error"),
+])
+def test_a_plain_label_names_the_part_only_where_it_is_known(event_type, err, device_type, label):
+    assert decode.event_label(event_type, {"err": err}, device_type, plain=True) == label
+
+
+def test_the_default_label_keeps_the_words_the_phone_app_translates():
+    assert decode.event_label("error_start", {"err": "hallB"}, "t4") == "Error - hall sensor (B)"
+
+
+def test_a_fault_says_what_it_is_and_what_to_try():
+    seen = decode.fault_view(["hallB", "full", "hallD"], "t4")
+    assert [f["flag"] for f in seen] == ["hallB", "hallD"], "a full bin is no fault"
+    assert seen[0]["text"] == "The waste bin is not in place"
+    assert seen[0]["advice"] == "Push the waste bin all the way in."
+    assert seen[1] == {"flag": "hallD", "text": "hallD", "advice": ""}, "never invented"
+    assert decode.fault_view(None, "t4") == [] and decode.fault_view(["x"], None)[0]["text"] == "x"
+
+
+def test_every_fault_with_advice_is_one_the_family_can_report():
+    """A misspelt flag would be help nobody ever sees."""
+    for members, table in codes.FAULT_HELP:
+        known = set(decode.ERR_TEXT) if members <= codes.LITTER else set().union(
+            *(flags for families, flags in codes.ERROR_FLAGS if members <= families))
+        assert set(table) <= known
+        assert all(h.advice.endswith(".") for h in table.values())

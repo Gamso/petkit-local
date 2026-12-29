@@ -74,6 +74,11 @@ const camera = {id: 7, online: true, is_camera: true, entities: [], actions: [{k
 check(overview.alertsHtml({online: true, entities: [hopper(1, 2)]}) === '', 'all is well');
 check(overview.alertsHtml({online: true, entities: [hopper(2, 0)]}).includes('Hopper 2 is empty'), 'hopper');
 check(overview.alertsHtml({online: false, entities: []}).includes('offline'), 'offline');
+const faulty = overview.alertsHtml({online: true, entities: [{key: 'error', value: 'hallB'}],
+  faults: [{flag: 'hallB', text: 'The waste bin is not in place', advice: 'Push it <in>.'}]});
+check(faulty.includes('The waste bin is not in place') && faulty.includes('Push it &lt;in&gt;.'), 'a fault says what to try');
+check(!faulty.includes('hallB'), 'and is said once');
+check(overview.alertsHtml({online: true, entities: [{key: 'error', value: 'E1'}]}).includes('E1'), 'one nobody explains');
 
 const dark = overview.alertsHtml(camera);
 check(dark.includes('No live video') && dark.includes('data-key="reboot"'), 'dark camera');

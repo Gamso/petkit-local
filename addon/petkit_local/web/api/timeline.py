@@ -85,7 +85,7 @@ async def api_timeline(request: web.Request) -> web.Response:
             sub_events.append({
                 "id": e.get("id"), "event_type": e.get("event_type"), "ts": e.get("ts"),
                 "label": decode.event_label(e.get("event_type"), content, device_type,
-                                            e.get("state")),
+                                            e.get("state"), plain=True),
                 # Low-level mechanism/start steps the official app never shows;
                 # the UI collapses these behind an expander.
                 "detail": e.get("detail", False),
@@ -108,12 +108,13 @@ async def api_timeline(request: web.Request) -> web.Response:
             # rather than a generic "Cleaning done".
             "label": None if s["kind"] == "visit"
                      else decode.event_label(s.get("event_type"), content,
-                                             device_type, s.get("state")),
+                                             device_type, s.get("state"), plain=True),
             "event_kind": s.get("event_kind"), "duration_sec": s.get("duration_sec"),
             "weight": s.get("weight"),
             # Confirmed facts worth putting on the card itself: waste weight,
             # litter level, a named fault. Everything else stays in Debug info.
             "bits": decode.summary_bits(s.get("event_type"), content),
+            "advice": _advice(s, content, device_type),
             "sub_events": sub_events,
             "media": _session_media_urls(s.get("media") or [], media_root),
         })
@@ -126,6 +127,20 @@ async def api_timeline(request: web.Request) -> web.Response:
         "counts": counts,
         "sessions": payload,
     })
+
+
+def _advice(session: dict[str, Any], content: dict[str, Any],
+            device_type: str | None) -> str:
+    """What to try about a fault that is still there; "" on any other card."""
+    code = codes.lookup(session.get("event_type"), device_type)
+    if code is None or code.role != codes.ROLE_ERROR_START:
+        return ""
+    steps = (codes.lookup(e.get("event_type"), device_type)
+             for e in session.get("sub_events", []))
+    if any(step and step.role == codes.ROLE_ERROR_OVER for step in steps):
+        return ""
+    found = (f["advice"] for f in decode.fault_view(content.get("err"), device_type))
+    return " ".join(dict.fromkeys(a for a in found if a))
 
 
 async def api_event_detail(request: web.Request) -> web.Response:
@@ -171,7 +186,7 @@ async def api_event_detail(request: web.Request) -> web.Response:
         "event": {
             "id": row.get("id"), "event_uid": row.get("event_uid"),
             "event_type": event_type, "event_kind": row.get("event_kind"),
-            "label": decode.event_label(event_type, content, device_type),
+            "label": decode.event_label(event_type, content, device_type, plain=True),
             "ts": row.get("ts"), "created_at": row.get("created_at"),
             "source": row.get("source"), "device_id": row.get("device_id"),
             "device_type": device_type, "pet_id": row.get("pet_id"),
