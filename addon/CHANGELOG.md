@@ -19,6 +19,11 @@
   video), then its readings, the actions of every day and what happened today;
   settings, schedule, camera and technical details have a page each. A reload
   stays on the same page and the browser's Back button works.
+- **The Timeline shows a day at a glance** (issue #224). The day in numbers at
+  the top, then one line per event with a small picture, by part of the day.
+  Animals that came by several times in a row share one line, to unfold. The
+  video and the details open beside the list, or over it on a phone, with a
+  button to download it and one to add the picture to a pet's face photos.
 
 ## 2.7.0 — 2026-12-29
 

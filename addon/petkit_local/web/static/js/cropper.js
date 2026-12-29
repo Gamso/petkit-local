@@ -210,6 +210,18 @@ async function cropSave() {
 // rather than beside them: this module already calls `loadPets` on a save, so
 // reaching the other way for `openCropper` would close the loop.
 onAction('crop-open', el => openCropper(el.dataset.id, el.dataset.name));
+// From a picture the camera took (`timeline.js`): straight to the crop.
+onAction('crop-from', async el => {
+  openCropper(el.dataset.id, el.dataset.name);
+  try {
+    const res = await fetch(el.dataset.src);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const photo = await res.blob();
+    if (_CROP) await cropLoad(photo);
+  } catch (e) {
+    toast('Could not read that picture');
+  }
+});
 onAction('crop-close', () => closeCropper());
 onAction('crop-backdrop', (el, ev) => {
   if (ev.target === el) closeCropper();
