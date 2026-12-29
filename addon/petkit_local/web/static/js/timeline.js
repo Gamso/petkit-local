@@ -1,16 +1,31 @@
 import { BASE, api, esc } from './core.js';
-import { onAction, onChange } from './delegate.js';
-import { mediaThumbs, observeLazyVideos, _has } from './media.js';
+import { onAction, onChange, onToggle } from './delegate.js';
+import { icon } from './icons.js';
+import { mediaThumbs, mediaUrl, observeLazyVideos, thumbUrl, _has } from './media.js';
+import { parts } from './route.js';
+import {
+  dayItems,
+  summaryHtml,
+  factsHtml,
+  kindTag,
+  avatar,
+  titleHtml,
+  what,
+  shownAt,
+} from './timeline_view.js';
 
 // ---------------- Timeline ----------------
 let TL_DATE = null,
   TL_FILTER = 'all',
   TL_DEVICE = '',
-  TL_PET = '',
-  TL_MULTIDEV = false;
+  TL_PET = '';
+//: The day on screen, for the details pane, and the folded rows opened by hand.
+let TL_SESSIONS = [],
+  TL_PETS = [];
+const TL_FOLDS = new Set();
 // Debug state lives at module scope on purpose. A card whose data changed is
 // rebuilt from markup (see `reconcile`), so anything held on its elements is
-// lost — but a global survives, and sessionCard() re-renders open panels
+// lost — but a global survives, and detailsHtml() re-renders open panels
 // straight from the cache. An event's content never changes after ingest, so
 // caching it for the session is safe and means a live refresh costs no
 // requests and shows no flicker. A card whose data did NOT change is reused
@@ -68,25 +83,34 @@ function setFlag(el, cls, on) {
   if (el && el.classList.contains(cls) !== on) el.classList.toggle(cls, on);
 }
 
+function setPressed(el, on) {
+  setFlag(el, 'on', on);
+  if (el.getAttribute('aria-pressed') !== String(on)) el.setAttribute('aria-pressed', String(on));
+}
+
 //: Last markup rendered per card id, so an unchanged card can be left alone.
 //: Keyed the same way `reconcile` keys the DOM, and pruned with it.
 const TL_CARD_HTML = new Map();
 
-/** Move any still-valid <video> from the old card into its replacement.
+/** Move any still-valid <video> from the old details into their replacement.
  *
- * A card that changed at all is rebuilt from HTML, which would restart a video
- * that is playing and whose source did not change — the preview loops, so the
- * restart is visible as a blink. Matching on `data-src` (what `media.js`
- * renders and `observeLazyVideos` loads from) keeps the element itself,
- * playback position included.
+ * Details that changed at all are rebuilt from HTML, which would restart a
+ * video that is playing and whose source did not change. Matching on `data-src`
+ * keeps the element itself, playback position included. Moving one pauses it,
+ * so the caller plays the ones returned once they are back in the page.
  */
 function adoptVideos(oldCard, fresh) {
   const mine = new Map();
-  oldCard.querySelectorAll('video.lazyvid[data-src]').forEach(v => mine.set(v.dataset.src, v));
-  fresh.querySelectorAll('video.lazyvid[data-src]').forEach(v => {
+  const playing = [];
+  oldCard.querySelectorAll('video[data-src]').forEach(v => {
+    mine.set(v.dataset.src, v);
+    if (!v.paused) playing.push(v);
+  });
+  fresh.querySelectorAll('video[data-src]').forEach(v => {
     const kept = mine.get(v.dataset.src);
     if (kept) v.replaceWith(kept);
   });
+  return playing;
 }
 
 /** Make `container`'s children match `items`, reusing every unchanged node.
@@ -113,7 +137,6 @@ function reconcile(container, items) {
       if (!fresh) continue;
       fresh.dataset.tlkey = key;
       if (node) {
-        adoptVideos(node, fresh);
         existing.delete(key);
         node.remove();
       }
@@ -151,30 +174,32 @@ function visibleFilters(counts) {
 }
 
 function controlsHtml(ds, pets, counts) {
-  return `<div class="card" data-tlkey="controls">
-    <div class="row" style="align-items:center;margin-bottom:10px">
-      <button class="ghost act" data-action="tl-shift" data-n="-1">◂</button>
-      <input type="date" id="tlDate" value="${esc(TL_DATE)}" data-change="tl-date" style="width:auto">
-      <button class="ghost act" id="tlNext" data-action="tl-shift" data-n="1">▸</button>
-      <select id="tlDevice" data-change="tl-device" style="width:auto">
-        <option value="">All devices</option>
-        ${ds.map(d => `<option value="${esc(d.id)}">${esc(d.name)} #${esc(d.id)}</option>`).join('')}
-      </select>
+  return `<div class="tl-controls" data-tlkey="controls">
+    <div class="tl-day">
+      <button class="act" data-action="tl-shift" data-n="-1" aria-label="Previous day">${icon('back')}</button>
+      <h2 id="tlTitle"></h2>
+      <button class="act tl-fwd" id="tlNext" data-action="tl-shift" data-n="1" aria-label="Next day">${icon('back')}</button>
+      <input type="date" id="tlDate" value="${esc(TL_DATE)}" data-change="tl-date" aria-label="Go to a day">
       <span class="grow"></span>
+      ${
+        ds.length > 1
+          ? `<select id="tlDevice" data-change="tl-device" aria-label="Device">
+        <option value="">All devices</option>
+        ${ds.map(d => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join('')}
+      </select>`
+          : ''
+      }
     </div>
-    ${
-      pets.length
-        ? `<div class="row tl-filterbar" style="align-items:center">
-      <div class="chips" role="group" aria-label="Filter by pet">
+    <div class="tl-filterbar">
+      ${
+        pets.length
+          ? `<div class="chips" role="group" aria-label="Filter by pet">
         <button class="chip-btn" data-action="tl-pet" data-k="">All pets</button>
         ${pets.map(petChip).join('')}
-      </div>
-      <span class="grow"></span>
-    </div>`
-        : ''
-    }
-    <div class="row tl-filterbar" style="align-items:center">
-      <div class="chips">
+      </div>`
+          : ''
+      }
+      <div class="chips" role="group" aria-label="Filter by kind">
         ${visibleFilters(counts)
           .map(
             ([k, label]) =>
@@ -188,6 +213,15 @@ function controlsHtml(ds, pets, counts) {
   </div>`;
 }
 
+/** "Today", "Yesterday", or the day itself. */
+function dayTitle(iso) {
+  const day = new Date(iso + 'T12:00:00');
+  const ago = Math.round((new Date(todayLocal() + 'T12:00:00') - day) / 86400000);
+  if (ago === 0) return 'Today';
+  if (ago === 1) return 'Yesterday';
+  return day.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
+}
+
 /** Bring the controls up to date without replacing any of them.
  *
  * The selected-state and the counts change on every refresh; the option list
@@ -197,6 +231,7 @@ function controlsHtml(ds, pets, counts) {
 function patchControls(card, data) {
   const date = card.querySelector('#tlDate');
   if (date && date.value !== TL_DATE) date.value = TL_DATE;
+  setText(card.querySelector('#tlTitle'), dayTitle(TL_DATE));
   const next = card.querySelector('#tlNext');
   if (next) {
     const stop = TL_DATE >= todayLocal();
@@ -207,10 +242,10 @@ function patchControls(card, data) {
   const dbg = card.querySelector('input[data-change="tl-debug"]');
   if (dbg && dbg.checked !== TL_DEBUG) dbg.checked = TL_DEBUG;
   card.querySelectorAll('[data-action="tl-pet"]').forEach(b => {
-    setFlag(b, 'on', (b.dataset.k || '') === TL_PET);
+    setPressed(b, (b.dataset.k || '') === TL_PET);
   });
   card.querySelectorAll('[data-action="tl-filter"]').forEach(b => {
-    setFlag(b, 'on', b.dataset.k === TL_FILTER);
+    setPressed(b, b.dataset.k === TL_FILTER);
     setText(b.querySelector('.chip-n'), String(data.counts[b.dataset.k] ?? 0));
   });
 }
@@ -219,8 +254,6 @@ async function loadTimeline() {
   if (!TL_DATE) TL_DATE = todayLocal();
   const [ds, pd] = await Promise.all([api('devices'), api('pets').catch(() => ({}))]);
   const pets = pd.pets || [];
-  // Only worth repeating the device name per-card when there's more than one.
-  TL_MULTIDEV = ds.length > 1;
   // A pet that has been deleted must not keep filtering the view to nothing.
   if (TL_PET && !pets.some(p => String(p.id) === TL_PET)) TL_PET = '';
   const q = new URLSearchParams({ filter: TL_FILTER, date: TL_DATE });
@@ -244,10 +277,14 @@ async function loadTimeline() {
   }
   patchControls(controls, data);
 
-  let list = v.querySelector('#tlList');
+  // Under the controls: the day in numbers, then the list with the details of
+  // one row beside it (over it, on a phone).
+  let list = v.querySelector('#tlBody');
   if (!list) {
     list = document.createElement('div');
-    list.id = 'tlList';
+    list.id = 'tlBody';
+    list.innerHTML =
+      '<div id="tlSummary"></div><div class="tl-cols"><div id="tlList"></div><aside id="tlSide" aria-label="Details"></aside></div>';
     v.appendChild(list);
   }
   // The container ships with a "…" placeholder in index.html, and it is a TEXT
@@ -257,19 +294,151 @@ async function loadTimeline() {
   for (const node of [...v.childNodes]) {
     if (node !== controls && node !== list) node.remove();
   }
-  const items = data.sessions.length
-    ? data.sessions.map(s => ({ key: 's' + s.id, html: sessionCard(s) }))
+  TL_SESSIONS = data.sessions || [];
+  TL_PETS = pets;
+  setMarkup(
+    list.querySelector('#tlSummary'),
+    TL_FILTER === 'all' && !TL_PET ? summaryHtml(TL_SESSIONS) : '',
+  );
+  // Only worth repeating the device name per row when there's more than one.
+  const s = selected();
+  // A phone shows the list alone until a row is opened, so none is marked.
+  const beside = window.matchMedia('(min-width: 761px)').matches;
+  const view = {
+    open: s && (beside || named() === s.id) ? s.id : null,
+    named: named(),
+    folds: TL_FOLDS,
+    devices: ds.length > 1 && !TL_DEVICE,
+  };
+  const items = TL_SESSIONS.length
+    ? dayItems(TL_SESSIONS, view)
     : [
         {
           key: 'empty',
           html: '<div class="card"><p class="mut">No activity on this day.</p></div>',
         },
       ];
-  reconcile(list, items);
-
-  v.classList.toggle('dbg', TL_DEBUG);
+  reconcile(list.querySelector('#tlList'), items);
+  showDetails(s);
   observeLazyVideos();
 }
+
+/** Rewrite an element only when its markup changed, keeping its videos. */
+function setMarkup(el, html) {
+  if (el._html === html) return;
+  const fresh = document.createElement('div');
+  fresh.innerHTML = html;
+  const playing = adoptVideos(el, fresh);
+  el.replaceChildren(...fresh.childNodes);
+  el._html = html;
+  playing.forEach(p => p.isConnected && p.play().catch(() => {}));
+}
+
+// ---------------- the details of one row ----------------
+// `#timeline/<id>` names it. With none named, a wide screen shows the newest one
+// that has something to look at; a phone shows the list alone.
+const named = () => {
+  const [tab, id] = parts();
+  return tab === 'timeline' && id ? Number(id) : null;
+};
+function selected() {
+  const id = named();
+  return (
+    TL_SESSIONS.find(s => s.id === id) ||
+    [...TL_SESSIONS].sort((a, b) => shownAt(b) - shownAt(a)).find(s => s.media && _has(s.media)) ||
+    null
+  );
+}
+//: Which of a session's videos is shown, by session id.
+const TL_SOURCE = new Map();
+function showDetails(s) {
+  const side = document.getElementById('tlSide');
+  if (!side) return;
+  setFlag(side, 'open', !!s && named() === s.id);
+  setMarkup(side, s ? detailsHtml(s) : '');
+}
+const redrawDetails = () => {
+  showDetails(selected());
+  observeLazyVideos();
+};
+onAction('tl-source', el => {
+  TL_SOURCE.set(Number(el.dataset.id), el.dataset.k);
+  redrawDetails();
+});
+onToggle('tl-fold', el => {
+  const id = Number(el.dataset.id);
+  if (el.open) TL_FOLDS.add(id);
+  else TL_FOLDS.delete(id);
+});
+
+function playerHtml(s) {
+  const m = s.media || {};
+  const sources = [
+    ['Recording', m.playback_url],
+    ['Timelapse', m.preview_url],
+    ['Clip', m.highlight_url],
+  ].filter(([, url]) => url);
+  if (!sources.length) {
+    if (m.snapshot_url)
+      return `<img class="tl-film-box hide-on-error" src="${esc(mediaUrl(m.snapshot_url))}" alt="">${m.video_pending ? '<p class="mut">The video is still being put together.</p>' : ''}`;
+    return m.video_pending
+      ? '<div class="tl-film-box tl-wait"><span class="tl-spin"></span>Video processing…</div>'
+      : '';
+  }
+  const pick = sources.find(([k]) => k === TL_SOURCE.get(s.id)) || sources[0];
+  const poster = thumbUrl(m.snapshot_url || pick[1]);
+  return `<video class="tl-film-box" controls playsinline preload="none" data-src="${esc(mediaUrl(pick[1]))}" src="${esc(mediaUrl(pick[1]))}" poster="${esc(poster)}"></video>
+    ${
+      sources.length > 1
+        ? `<div class="chips tl-sources" role="group" aria-label="Video">${sources
+            .map(
+              ([k]) =>
+                `<button class="chip-btn${k === pick[0] ? ' on' : ''}" aria-pressed="${k === pick[0]}" data-action="tl-source" data-id="${esc(s.id)}" data-k="${k}">${k}</button>`,
+            )
+            .join('')}</div>`
+        : ''
+    }
+    ${m.video_pending ? '<p class="mut">The full recording is still being put together.</p>' : ''}`;
+}
+
+//: Mirrors pets.js::MAX_FACES: past it the server refuses another photo.
+const MAX_FACES = 6;
+function facePhotoHtml(s) {
+  const still = s.media && s.media.snapshot_url;
+  if (!still) return '';
+  const open = TL_PETS.filter(p => (p.faces || []).length < MAX_FACES);
+  const [mine] = open.filter(p => p.id === s.pet_id);
+  // Named, it can only be that pet's; unnamed, whoever is looking knows best.
+  const offered = mine ? [mine] : s.pet_id ? [] : open;
+  return offered
+    .map(
+      p =>
+        `<button class="act" data-action="crop-from" data-id="${esc(p.id)}" data-name="${esc(p.name)}" data-src="${esc(mediaUrl(still))}">Use as a photo of ${esc(p.name)}</button>`,
+    )
+    .join('');
+}
+
+function detailsHtml(s) {
+  const m = s.media || {};
+  const subs = s.sub_events || [];
+  const steps = subs.filter(e => !e.detail),
+    detail = subs.filter(e => e.detail);
+  const row = e => tlRow(e.ts, esc(e.label || e.event_type || ''), e.media, e.id);
+  const film = m.playback_url || m.preview_url || m.highlight_url || m.snapshot_url;
+  const stills = mediaThumbs({ waste: m.waste, health: m.health });
+  const facts = factsHtml(s);
+  return `<a class="back tl-close" href="#timeline">${icon('back')}Timeline</a>
+    ${playerHtml(s)}
+    <h3>${avatar(s)}${titleHtml(s)} ${kindTag(s)}</h3>
+    ${facts ? `<p class="tl-facts">${facts}</p>` : ''}
+    <p class="mut">${esc(s.device_name || '')} · ${esc(new Date(shownAt(s) * 1000).toLocaleString())}</p>
+    ${stills ? `<div class="tl-media">${stills}</div>` : ''}
+    <div class="acts">${film ? `<a class="act" href="${esc(mediaUrl(film))}" download>Download</a>` : ''}${facePhotoHtml(s)}</div>
+    ${TL_DEBUG ? tlRow(shownAt(s), esc(what(s)), null, s.id) : ''}
+    ${steps.map(row).join('')}
+    ${detail.length ? `<details class="tl-more" ${TL_DEBUG ? 'open' : ''}><summary>show ${detail.length} more step${detail.length > 1 ? 's' : ''}</summary>${detail.map(row).join('')}</details>` : ''}`;
+}
+
 function tlShiftDay(n) {
   const d = new Date(TL_DATE + 'T00:00:00Z');
   d.setUTCDate(d.getUTCDate() + n);
@@ -306,54 +475,17 @@ onChange('tl-debug', el => {
 });
 onAction('tl-dbg', el => toggleDebug(Number(el.dataset.id)));
 
-// Keyed by event_kind (NOT s.kind) — the chip is the thing the card is about.
-const KIND_TAG = {
-  toilet_visit: 'Toilet',
-  pet: 'Appeared',
-  motion: 'Motion',
-  cleaning: 'Cleaning',
-  error: 'Alert',
-  feeding: 'Feeding',
-  // A fountain's kinds. Without these the chip rendered the raw lowercase
-  // string, so every W7H row was the one card on the page not in title case.
-  drinking: 'Drinking',
-  system: 'System',
-};
-const KIND_CLASS = { toilet_visit: 'visit', pet: 'pet', motion: 'pet', error: 'error' };
 function hhmmss(ts) {
   return ts ? new Date(ts * 1000).toLocaleTimeString() : '';
 }
 
-// The timeline's time column is a FIXED grid track, and `toLocaleTimeString()`
-// follows the viewer's locale — so "13:23:45" and "1:23:45 PM" have to share
-// one width. They don't: a 12-hour time is 3-4 characters longer, and on the
-// bold 13px anchor rows it ran past a 70px track by more than the 12px gutter,
-// landing on top of the kind pill. `overflow-x: hidden` on <body> hid it.
-//
-// Widening unconditionally would waste a fifth of a 600px column for everyone
-// on a 24-hour locale, and forcing `hour12: false` would override a preference
-// that is the viewer's to make. So the track is sized once, from what the
-// locale actually resolves to.
-(function sizeTimeColumn() {
-  let twelve = false;
-  try {
-    twelve = !!new Intl.DateTimeFormat(undefined, { timeStyle: 'medium' }).resolvedOptions().hour12;
-  } catch (_) {
-    // Older engine with no resolved `hour12`: measure the rendered string
-    // instead. 13:00 is unambiguous — a 12-hour locale renders it with a
-    // suffix, a 24-hour one does not.
-    twelve = /[AaPp]\.?[Mm]/.test(new Date(2020, 0, 1, 13, 0, 0).toLocaleTimeString());
-  }
-  if (twelve) document.documentElement.style.setProperty('--tl-time-w', '94px');
-})();
-
-// One row = a time in the left gutter + a title (+ optional media below it).
-// In debug mode it also carries an "i" toggle, and the panel it opens is
-// emitted as a SIBLING of the row: the row is a two-column grid, so a panel
-// nested inside it would be trapped in the narrow content column.
-function tlRow(ts, titleHtml, media, anchor, id) {
+// One step of an episode: its time, its title, and any media below it. In debug
+// mode it also carries an "i" toggle, and the panel that opens is emitted as a
+// SIBLING of the row: the row is a two-column grid, so a panel nested inside it
+// would be trapped in the narrow content column.
+function tlRow(ts, titleHtml, media, id) {
   const dbg = TL_DEBUG && id != null;
-  return `<div class="tl-row${anchor ? ' anchor' : ''}">
+  return `<div class="tl-row">
     <div class="tl-t">${hhmmss(ts)}</div>
     <div>${titleHtml}${dbg ? ` <button class="tl-dbgbtn" data-action="tl-dbg" data-id="${esc(id)}" title="Show what the device actually reported">i</button>` : ''}${media && _has(media) ? `<div class="tl-media">${mediaThumbs(media)}</div>` : ''}</div>
   </div>${dbg ? `<div class="tl-dbg" data-dbg="${esc(id)}">${TL_DBG_OPEN.has(id) ? dbgBody(TL_DBG_CACHE.get(id)) : ''}</div>` : ''}`;
@@ -458,56 +590,6 @@ function dbgBody(d) {
     <h4>Event record</h4><table class="tl-dbgt">${meta}</table>
     <details class="adv"><summary>Raw content JSON</summary><pre>${esc(JSON.stringify(d.content || {}, null, 2))}</pre></details>
     <details class="adv"><summary>Raw state snapshot</summary><pre>${esc(JSON.stringify(d.state || {}, null, 2))}</pre></details>
-  </div>`;
-}
-
-function sessionCard(s) {
-  const tag = KIND_TAG[s.event_kind] || (s.event_kind || 'event').replace(/_/g, ' ');
-  const cls = KIND_CLASS[s.event_kind] || '';
-  // Every fact about the episode reads the same way: "label <b>value</b>",
-  // separated by · and kept unbreakable — the line used to wrap between "2.07"
-  // and "kg", which reads as two different numbers at a glance.
-  //
-  // The server-decoded facts (waste weight, litter level, yowling) used to be
-  // pills instead, which made them look like a different KIND of thing from
-  // the duration and weight beside them. They are not: they are all just what
-  // this visit was. Anything less certain than these stays behind Debug.
-  const facts = [];
-  if (s.kind === 'visit') {
-    if (s.duration_sec != null) facts.push(`spent <b>${Math.round(s.duration_sec)}s</b>`);
-    if (s.weight != null) facts.push(`weighed <b>${(s.weight / 1000).toFixed(2)} kg</b>`);
-  }
-  for (const b of s.bits || []) {
-    // "waste 42 g" / "litter 40%" / "yowled 12s" — bold from the first digit,
-    // matching the pattern above. A bit with no number ("waste", "yowled")
-    // has nothing to bold and is printed as-is.
-    const m = String(b).match(/^(\D+?)\s+(\d.*)$/);
-    facts.push(m ? `${esc(m[1])} <b>${esc(m[2])}</b>` : esc(b));
-  }
-  const factsHtml = facts.map(f => `<span class="tl-nb">${f}</span>`).join(' · ');
-
-  let title;
-  if (s.kind === 'visit') {
-    title = factsHtml || '<span class="mut">toilet visit</span>';
-  } else {
-    title =
-      `<span class="mut">${esc(s.label || tag)}</span>` + (factsHtml ? ' · ' + factsHtml : '');
-  }
-  // Who the device's NPU recognised. Absent when it recognised nobody, which
-  // is normal for a passing glance — most "appeared" episodes have no match.
-  const pet = s.pet_name
-    ? `<span class="tl-pet">${s.pet_photo_url ? `<img src="${BASE}${esc(s.pet_photo_url)}" alt="">` : ''}${esc(s.pet_name)}</span>`
-    : '';
-  const head = `<span class="tl-kind ${cls}">${esc(tag)}</span>${pet}${title}`;
-  const subs = s.sub_events || [];
-  const primary = subs.filter(e => !e.detail),
-    detail = subs.filter(e => e.detail);
-
-  return `<div class="card tl-card">
-    ${TL_MULTIDEV ? `<span class="tl-dev">${esc(s.device_name || '')}</span>` : ''}
-    ${tlRow(s.display_ts ?? s.ts, head, s.media, true, s.id)}
-    ${primary.map(e => tlRow(e.ts, esc(e.label || e.event_type || ''), e.media, false, e.id)).join('')}
-    ${detail.length ? `<details class="tl-more"><summary>show ${detail.length} more step${detail.length > 1 ? 's' : ''}</summary>${detail.map(e => tlRow(e.ts, esc(e.label || e.event_type || ''), e.media, false, e.id)).join('')}</details>` : ''}
   </div>`;
 }
 

@@ -26,10 +26,6 @@
 /* ==== TOKENS ==== */
 :root {
   color-scheme: light dark;
-  /* Timeline time column. Overridden to a wider value by `sizeTimeColumn()` in
-     timeline.js when the viewer's locale renders 12-hour times, which are 3-4
-     characters longer and used to overrun this track onto the row's content. */
-  --tl-time-w: 70px;
   --bg: #f4f6f8;
   --card: #fff;
   --card2: #f9fafb;
@@ -44,6 +40,7 @@
   --fill: #0369a1;
   --sel: #e0f2fe;
   --warn-text: #92500a;
+  --violet: #6d28d9;
   --ok: #16a34a;
   --bad: #ef4444;
   --warn: #f59e0b;
@@ -59,6 +56,7 @@
     --link: #5cc4f5;
     --sel: #12303f;
     --warn-text: #fbbf24;
+    --violet: #c4b5fd;
   }
 }
 /* ==== BASE ==== */
@@ -1616,36 +1614,189 @@ details.adv summary {
 }
 
 /* ==== TIMELINE ==== */
-/* timeline — a left time-gutter with the content column beside it, so
-   timestamps line up and scan down the edge (like the official app).
-   The feed is a capped, centred column (like the app's phone-width column):
-   a wider card just leaves an empty right half, which is what made it read
-   as sparse on a big screen. The anchor thumbnail is a hero that fills the
-   content width; sub-event thumbnails stay small and sit a few across. */
-/* Wide enough that a visit's summary line — kind, pet, duration, weight,
-   waste — fits on one row. At 430px it wrapped mid-phrase. */
-#timelineView {
-  max-width: 600px;
-  margin: 0 auto;
+/* The day at the left, the details of one row at the right. The rows are plain
+   text beside a small picture, so a day can be read down the edge; the video is
+   in the details, once, at a size worth watching. */
+.tl-day {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.tl-day h2 {
+  margin: 0 4px;
+  font-size: 22px;
+}
+.tl-day h2::first-letter {
+  text-transform: uppercase;
+}
+.tl-day .act {
+  margin: 0;
+}
+.tl-day .act .ico {
+  margin: 0;
+}
+.tl-fwd .ico {
+  transform: scaleX(-1);
+}
+.tl-day input,
+.tl-day select {
+  width: auto;
+}
+.tl-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 400px);
+  gap: 26px;
+  align-items: start;
+}
+#tlSide {
+  position: sticky;
+  top: 16px;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+}
+#tlSide h3 {
+  margin: 14px 0 4px;
+}
+#tlSide p {
+  margin: 4px 0;
+}
+.tl-close {
+  display: none;
+}
+.tl-part {
+  margin: 18px 0 6px;
+  font-size: 13px;
+  color: var(--mut);
+}
+.tl-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  color: var(--fg);
+  cursor: pointer;
+  text-decoration: none;
+}
+a.tl-item:hover,
+summary.tl-item:hover {
+  background: rgba(127, 127, 127, 0.1);
+  text-decoration: none;
+}
+.tl-item.on {
+  background: var(--sel);
+}
+.tl-item time {
+  flex: none;
+  min-width: 42px;
+  color: var(--mut);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.tl-item .tl-kind {
+  flex: none;
+  margin: 0;
+}
+.tl-txt {
+  flex: 1;
+  min-width: 0;
+}
+.tl-txt small {
+  display: block;
+  color: var(--mut);
+  font-size: 12px;
+}
+.tl-pic {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 72px;
+  height: 46px;
+  border-radius: 7px;
+  overflow: hidden;
+  background: #0b0d10;
+}
+/* Never cropped: the device's fisheye is square. */
+.tl-pic img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.tl-film {
+  position: absolute;
+  right: 3px;
+  bottom: 2px;
+  color: #fff;
+  line-height: 0;
+}
+.tl-film .ico {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+.tl-av {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  object-fit: cover;
+  margin-right: 6px;
+  vertical-align: -5px;
+}
+.tl-fold > summary {
+  list-style: none;
+}
+.tl-fold > summary::-webkit-details-marker {
+  display: none;
+}
+.tl-fold > a {
+  margin-left: 24px;
+}
+.tl-show {
+  flex: none;
+  color: var(--link);
+  font-size: 13px;
+  font-weight: 600;
+}
+.tl-fold[open] .tl-show {
+  visibility: hidden;
+}
+.tl-sum b {
+  font-size: 17px;
+}
+.tl-film-box {
+  display: block;
+  width: 100%;
+  max-height: 60vh;
+  border-radius: 12px;
+  background: #0b0d10;
+  object-fit: contain;
+}
+.tl-wait {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 180px;
+  color: #c3cad4;
+}
+.tl-sources {
+  margin-top: 8px;
+  width: fit-content;
+}
+a.act {
+  display: inline-block;
+  text-decoration: none;
 }
 .tl-nb {
   white-space: nowrap;
 }
-.tl-row.anchor .tl-media .tl-thumb {
-  width: 100%;
-  max-width: 380px;
-}
-.tl-card {
-  padding: 12px 16px;
-}
-.tl-dev {
-  float: right;
-  font-size: 11px;
-  color: var(--mut);
-}
 .tl-row {
   display: grid;
-  grid-template-columns: var(--tl-time-w, 70px) 1fr;
+  grid-template-columns: max-content 1fr;
   column-gap: 12px;
   align-items: baseline;
   padding: 3px 0;
@@ -1655,14 +1806,6 @@ details.adv summary {
   color: var(--mut);
   font-size: 12px;
   white-space: nowrap;
-}
-.tl-row.anchor {
-  padding-bottom: 2px;
-}
-.tl-row.anchor .tl-t {
-  color: var(--fg);
-  font-weight: 700;
-  font-size: 13px;
 }
 .tl-kind {
   font-size: 10px;
@@ -1677,11 +1820,11 @@ details.adv summary {
 }
 .tl-kind.visit {
   background: rgba(10, 162, 230, 0.16);
-  color: var(--accent);
+  color: var(--link);
 }
 .tl-kind.pet {
   background: rgba(139, 92, 246, 0.16);
-  color: #8b5cf6;
+  color: var(--violet);
 }
 .tl-kind.error {
   background: rgba(239, 68, 68, 0.16);
@@ -1785,7 +1928,7 @@ details.adv summary {
   }
 }
 details.tl-more {
-  margin: 2px 0 0 82px;
+  margin: 2px 0 0;
 }
 details.tl-more > summary {
   cursor: pointer;
@@ -1804,25 +1947,16 @@ details.tl-more > summary:before {
 details.tl-more[open] > summary:before {
   content: '▾ ';
 }
-details.tl-more .tl-row {
-  grid-template-columns: var(--tl-time-w, 64px) 1fr;
-}
-/* Confirmed facts decoded off the payload, sitting inline on the card. */
-/* Debug info. The feed is a 430px phone-width column, which a decode table
-   cannot live in, so debug mode widens it — gated on the toggle so the
-   normal reading view is untouched. */
-#timelineView.dbg {
-  max-width: 980px;
-}
 /* The filter chips are one control, not five buttons that happen to be
    adjacent. `.row`'s 14px gap and flex-wrap broke the group across two lines as
    soon as the counts grew, so they get their own tight, non-wrapping group that
    scrolls sideways on a narrow screen instead of reflowing. */
 .tl-filterbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 10px;
-  border-top: 1px solid var(--line);
-  margin-top: 10px;
-  padding-top: 10px;
+  margin: 12px 0 14px;
 }
 .chips {
   display: flex;
@@ -1859,7 +1993,7 @@ details.tl-more .tl-row {
   background: var(--line);
 }
 .chip-btn.on {
-  background: var(--accent);
+  background: var(--fill);
   color: #fff;
 }
 .chip-n {
@@ -1926,7 +2060,8 @@ details.tl-more .tl-row {
   border: 1px solid var(--line);
   border-radius: 10px;
   padding: 10px 12px;
-  margin: 4px 0 8px 82px;
+  margin: 4px 0 8px;
+  overflow-x: auto;
   font-size: 12px;
 }
 .tl-dbgin h4 {
@@ -2069,6 +2204,33 @@ table.tl-dbgt td:first-child {
   }
   .devpanel > .back {
     display: inline-block;
+  }
+  .tl-cols {
+    display: block;
+  }
+  /* The details take the screen, above the bar; Back is what closes them. */
+  #tlSide {
+    display: none;
+  }
+  #tlSide.open {
+    display: block;
+    position: fixed;
+    inset: 0 0 60px;
+    z-index: 15;
+    max-height: none;
+    padding: 10px 14px 20px;
+    overscroll-behavior: contain;
+    background: var(--bg);
+  }
+  .tl-close {
+    display: inline-block;
+  }
+  .tl-item {
+    gap: 9px;
+    padding: 6px 2px;
+  }
+  .tl-item .tl-kind {
+    display: none;
   }
   #devPanels.picked .devlist,
   #devPanels:not(.picked) .devview {

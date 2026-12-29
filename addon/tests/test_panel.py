@@ -252,7 +252,7 @@ async def test_timeline_refresh_does_not_rebuild_the_whole_view():
     # Reconciliation, and the key it hangs on.
     assert "function reconcile(" in js and "data-tlkey" in js and "tlkey" in tl
     # A video whose source did not change is moved, not re-created.
-    assert "function adoptVideos(" in js and "lazyvid[data-src]" in js
+    assert "function adoptVideos(" in js and "video[data-src]" in js
     # Writing an unchanged value to a live DOM is what closes an open dropdown.
     assert "function patchControls(" in js
     assert "el.textContent !== text" in js
