@@ -2048,9 +2048,14 @@ def test_the_panel_offers_no_button_that_would_fail():
           / "js" / "devices.js").read_text(encoding="utf-8")
     actions = js[js.index("function accActions("):]
     actions = actions[: actions.index("\n}\n")]
-    read_now = actions.index("ble-read-now")
-    assert actions.index("if (a.reports_via_parent)") < read_now
-    assert actions.index("if (!a.reachable)") < read_now
+    press = actions.index("press-entity")
+    assert actions.index("if (a.reports_via_parent)") < press
+    assert actions.index("if (!a.reachable)") < press
+    # Read now sits beside the accessory's name, under the same two conditions.
+    head = js[js.index("function accSummary("):]
+    head = head[: head.index("\n}\n")]
+    gate = head.index("a.reachable && !a.reports_via_parent ?")
+    assert gate < head.index("ble-read-now")
     assert "a.unreachable_reason" in actions
     assert "a.parent_firmware_job" in actions and 'data-tab="patchers"' in actions
 

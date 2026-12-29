@@ -112,7 +112,7 @@ async def test_static_assets_are_served():
         assert js.status == 200 and "javascript" in js.headers["Content-Type"]
         # The entry point reaches the rest by relative path, so every module it
         # names has to be served from the same directory too.
-        assert "import { loadDevices } from './devices.js'" in await js.text()
+        assert "import { routeChanged } from './route.js'" in await js.text()
         core = await c.get("/static/js/core.js")
         assert core.status == 200
         assert "const BASE = location.pathname" in await core.text()
@@ -454,7 +454,7 @@ async def test_food_replenished_carries_its_description_to_the_panel():
         assert by_key["feed"]["description"] == ""
     finally:
         await c.close()
-    assert "a.description ? help(a.description)" in _static("js/devices.js")
+    assert "a.description ? help(a.description)" in _static("js/overview.js")
 
 
 async def test_the_panel_runs_only_a_w7hs_own_actions_on_it():

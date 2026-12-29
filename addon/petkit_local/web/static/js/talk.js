@@ -63,7 +63,7 @@ async function start(id) {
     }
     const talk = p && p.patchers && p.patchers.talk;
     if (p && !(talk && talk.applied)) {
-      toast('Apply the Two-Way Talk patcher first (Patchers tab).');
+      toast('Apply the Two-Way Talk patcher first (Maintenance page).');
       status(id, 'Two-Way Talk patcher not applied');
       return;
     }

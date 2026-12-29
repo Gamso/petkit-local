@@ -48,7 +48,7 @@ globalThis.document = {
   documentElement: el(),
 };
 globalThis.window = {
-  addEventListener: noop, innerWidth: 1280, scrollX: 0, scrollY: 0,
+  addEventListener: noop, scrollTo: noop, innerWidth: 1280, scrollX: 0, scrollY: 0,
   matchMedia: () => ({matches: false, addEventListener: noop}),
 };
 globalThis.location = {pathname: '/', href: 'http://x/'};

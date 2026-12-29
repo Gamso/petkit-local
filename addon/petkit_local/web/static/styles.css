@@ -38,6 +38,12 @@
   --line: #e3e6ea;
   --accent: #0aa2e6;
   --accent2: #0284c7;
+  /* Text and lines in the accent colour, and white text on it, need two darker
+     or lighter neighbours of it to be readable. */
+  --link: #0369a1;
+  --fill: #0369a1;
+  --sel: #e0f2fe;
+  --warn-text: #92500a;
   --ok: #16a34a;
   --bad: #ef4444;
   --warn: #f59e0b;
@@ -50,6 +56,9 @@
     --fg: #e6e8eb;
     --mut: #9aa4b2;
     --line: #2a2f36;
+    --link: #5cc4f5;
+    --sel: #12303f;
+    --warn-text: #fbbf24;
   }
 }
 /* ==== BASE ==== */
@@ -92,27 +101,73 @@ header h1 {
   gap: 6px;
   align-items: center;
 }
-nav {
+/* The five sections. On a phone they move to the bottom edge, under the thumb. */
+#mainNav {
   display: flex;
-  gap: 2px;
+  gap: 4px;
   flex-wrap: wrap;
 }
-nav button {
-  background: none;
-  border: 0;
+#mainNav a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 13px;
+  border-radius: 10px;
+  color: var(--fg);
+  font-weight: 600;
+  text-decoration: none;
+}
+#mainNav a:hover {
+  background: rgba(127, 127, 127, 0.1);
+}
+#mainNav a.on {
+  background: var(--sel);
+  color: var(--link);
+}
+.ico {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vertical-align: -4px;
+}
+/* The pages of one section: under Maintenance, and inside a device. */
+.subnav {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 16px;
+  scrollbar-width: none;
+}
+.subnav a {
+  flex: none;
+  padding: 11px 13px;
   color: var(--mut);
-  padding: 7px 13px;
-  border-radius: 9px;
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
+  text-decoration: none;
+  border-bottom: 3px solid transparent;
 }
-nav button:hover {
-  background: rgba(127, 127, 127, 0.08);
+.subnav a:hover {
+  color: var(--fg);
 }
-nav button.on {
-  background: var(--accent);
-  color: #fff;
+.subnav a.on {
+  color: var(--link);
+  border-bottom-color: var(--link);
+}
+.back {
+  display: inline-block;
+  padding: 6px 0;
+  margin-bottom: 8px;
+}
+:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
 }
 .grow {
   flex: 1;
@@ -163,7 +218,7 @@ nav button.on {
 }
 .badge.warn {
   background: rgba(245, 158, 11, 0.18);
-  color: var(--warn);
+  color: var(--warn-text);
 }
 /* A transport, not a health state — which is why it is the accent colour and
    not one of the four above. A BLE accessory is neither "ok" (green means a
@@ -273,6 +328,9 @@ th {
 }
 .dot.off {
   background: var(--mut);
+}
+.dot.warn {
+  background: var(--warn);
 }
 code,
 pre {
@@ -433,7 +491,7 @@ label.showall input {
   background: rgba(127, 127, 127, 0.08);
 }
 .mini {
-  background: var(--accent);
+  background: var(--fill);
   color: #fff;
   border: 0;
   border-radius: 7px;
@@ -464,7 +522,7 @@ button:disabled {
   cursor: not-allowed;
 }
 a {
-  color: var(--accent);
+  color: var(--link);
   cursor: pointer;
 }
 a:hover {
@@ -482,71 +540,232 @@ a:hover {
   white-space: nowrap;
 }
 /* ==== DEVICE PANELS ==== */
-/* device panels — one collapsible <details> per device, all expanded by
-   default. Replaces a grid of summary cards plus a single shared detail pane:
-   with one pane the open state of everything inside it was lost on every
-   refresh, and there was no way to compare two devices. */
-.devpanel {
+a.dev-item,
+a.dev-add,
+.subnav a,
+#mainNav a {
+  text-decoration: none;
+}
+/* The list of devices, and the one it opens. Side by side on a wide screen; on
+   a phone, two screens: `.picked` says which. */
+#devPanels {
+  display: flex;
+  gap: 26px;
+  align-items: flex-start;
+}
+#devPanels > .empty {
+  flex: 1;
+}
+.devlist {
+  flex: 0 0 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.devview {
+  flex: 1;
+  min-width: 0;
+}
+.dev-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 58px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  color: var(--fg);
+}
+.dev-item.child {
+  padding-left: 30px;
+}
+.dev-item:hover {
+  background: rgba(127, 127, 127, 0.1);
+  text-decoration: none;
+}
+.dev-item.on {
+  background: var(--sel);
+}
+.dev-item b,
+.dev-item small {
+  display: block;
+}
+.dev-item small {
+  color: var(--mut);
+  font-size: 12px;
+}
+.dev-item small.warn {
+  color: var(--warn-text);
+}
+.dev-add {
+  margin-top: 8px;
+  padding: 10px;
+  text-align: center;
+  font-weight: 600;
+  border: 1px dashed var(--mut);
+  border-radius: 10px;
+}
+.dev-add .ico {
+  margin-right: 6px;
+}
+.dh {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.dh > .grow {
+  min-width: 220px;
+}
+.dh h2 {
+  margin: 0 0 2px;
+  font-size: 22px;
+}
+.act .ico {
+  margin-right: 7px;
+}
+.act.primary {
+  background: var(--fill);
+  border-color: var(--fill);
+  color: #fff;
+}
+.act.primary:hover {
+  filter: brightness(1.12);
+  color: #fff;
+}
+.readings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.reading {
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: 14px;
-  margin-bottom: 12px;
-  overflow: hidden;
+  padding: 13px 16px;
 }
-.devpanel > summary {
-  cursor: pointer;
-  padding: 13px 15px;
-  list-style: none;
-}
-.devpanel > summary::-webkit-details-marker {
-  display: none;
-}
-.devpanel > summary::before {
-  content: '▸';
+.t-k {
   color: var(--mut);
-  font-size: 11px;
-  transition: transform 0.15s;
-  display: inline-block;
+  font-size: 13px;
 }
-.devpanel[open] > summary::before {
-  transform: rotate(90deg);
+.t-v {
+  font-size: 20px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
 }
-.devpanel > summary:hover {
-  background: var(--card2);
+.t-v.warn {
+  color: var(--warn-text);
 }
-.dp-name {
-  font-size: 15px;
+.card.alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.card.alert > .ico {
+  width: 22px;
+  height: 22px;
+  color: var(--warn-text);
+}
+.card.alert .grow {
+  min-width: 220px;
+}
+.card.alert .sub {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: inherit;
+}
+/* Two cards beside each other, or one that takes the width when alone. */
+.twocol {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 0 14px;
+  align-items: start;
+}
+.shot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 210px;
+  border-radius: 10px;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 40%;
+  background: #0b0d10;
 }
-/* The at-a-glance line the collapsed header still has to carry. Hidden on a
-   narrow screen, where the badges alone already fill the row. */
-.dp-meta {
-  font-size: 11px;
-  white-space: nowrap;
+.shot img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  opacity: 0.55;
 }
-@media (max-width: 620px) {
-  .dp-meta {
-    display: none;
-  }
+.shot > div {
+  position: relative;
+  text-align: center;
+  color: #e6e8eb;
 }
-.devbody {
-  padding: 0 13px 4px;
-  border-top: 1px solid var(--line);
+.shot .mut {
+  color: #c3cad4;
 }
-/* The panel is the card now, so the cards inside it are plain sections. */
-.devbody > .card {
-  background: none;
+.shot .live-row {
+  flex-direction: column;
+}
+.shot .act {
+  background: var(--fill);
+  border-color: var(--fill);
+  color: #fff;
+}
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.stepper b {
+  min-width: 26px;
+  text-align: center;
+}
+.stepper button {
+  width: 40px;
+  height: 40px;
   border: 0;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
-  padding: 12px 2px;
-  margin: 0;
+  background: none;
+  color: var(--fg);
+  font-size: 19px;
+  cursor: pointer;
 }
-.devbody > .card:last-child {
-  border-bottom: 0;
+.wide .act {
+  width: calc(100% - 26px);
+  min-height: 42px;
+  margin: 8px 0;
+}
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+}
+.cmd-out:not(:empty) {
+  display: block;
+  margin-top: 6px;
+}
+.tday {
+  display: flex;
+  gap: 14px;
+  padding: 6px 0;
+}
+.tday time {
+  min-width: 46px;
+  color: var(--mut);
+  font-variant-numeric: tabular-nums;
+}
+.devbody fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
 }
 .chip {
   font-size: 10px;
@@ -748,15 +967,6 @@ a:hover {
   outline-offset: 1px;
 }
 /* device panel body */
-.dh {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.dh .chip {
-  font-size: 12px;
-}
 .meta {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
@@ -1803,17 +2013,68 @@ table.tl-dbgt td:first-child {
   max-height: 88vh;
   overflow: auto;
 }
-/* Narrow (phone / HA ingress): keep the logo + live pill on the top row and
-   drop the whole nav to its own full-width row below, so it never wraps into
-   an orphaned pill. */
-@media (max-width: 680px) {
-  header nav {
-    order: 3;
-    flex-basis: 100%;
-    margin-top: 8px;
-  }
+/* On a wide screen the list it goes back to is right beside it. */
+.devpanel > .back {
+  display: none;
 }
 /* ==== RESPONSIVE ==== */
+@media (max-width: 760px) {
+  body {
+    padding-bottom: 64px;
+  }
+  header {
+    padding: 10px 14px;
+  }
+  #mainNav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 20;
+    flex-wrap: nowrap;
+    gap: 0;
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+    background: var(--card);
+    border-top: 1px solid var(--line);
+  }
+  #mainNav a {
+    flex: 1 1 0;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    min-width: 0;
+    min-height: 50px;
+    padding: 0;
+    font-size: 11px;
+  }
+  #mainNav a.on {
+    background: none;
+  }
+  #devPanels {
+    display: block;
+  }
+  .devlist {
+    gap: 8px;
+  }
+  .dev-item {
+    background: var(--card);
+    border: 1px solid var(--line);
+  }
+  .dev-item.on {
+    background: var(--card);
+  }
+  .dev-item.child {
+    margin-left: 18px;
+    padding-left: 12px;
+  }
+  .devpanel > .back {
+    display: inline-block;
+  }
+  #devPanels.picked .devlist,
+  #devPanels:not(.picked) .devview {
+    display: none;
+  }
+}
 @media (max-width: 560px) {
   main {
     padding: 12px;

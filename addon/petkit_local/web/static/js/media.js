@@ -207,4 +207,4 @@ onAction('gal-step', el => {
   renderGallery();
 });
 
-export { mediaThumbs, observeLazyVideos, openModal, closeModal, _has };
+export { mediaThumbs, observeLazyVideos, openModal, closeModal, _has, thumbUrl };

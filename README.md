@@ -10,7 +10,7 @@
 > On top of upstream 2.1.0, in short:
 >
 > - **ESP32 devices (T3, T4, D4) run on HTTP out of the box, and on MQTT once patched**: the
->   Patchers tab swaps their CA over OTA (see [DOCS](addon/DOCS.md#networking)).
+>   **Maintenance → Patches** page swaps their CA over OTA (see [DOCS](addon/DOCS.md#networking)).
 > - **An API for the [Android app](https://github.com/Gamso/petkit-local-android)**, with push
 >   notifications.
 > - **Bluetooth accessories through their parent**: CTW3 and W5 fountains and the Pura Air K3; a
@@ -109,7 +109,7 @@ other model below is inference until the same is true of it.
 
 Confirmed is not the same as complete: there can still be bugs, and features that are missing.
 The Pura Max (T4) and Fresh Element Solo (D4) run on this fork over HTTP heartbeats unpatched, and
-over MQTT once their firmware is patched from the Patchers tab (see the note at the top). The OTA
+over MQTT once their firmware is patched from **Maintenance → Patches** (see the note at the top). The OTA
 flash and the MQTT path have not yet been exercised on real hardware.
 The D4S Gemini has completed a local one-portion feed over HTTP heartbeats.
 Leave the default device-facing MQTT TLS listener enabled; the unit tested here
@@ -160,7 +160,7 @@ codename.
 **[aavdberg/ha-petkit](https://github.com/aavdberg/ha-petkit)** instead, which talks to these models
 over Bluetooth from Home Assistant itself, with no parent involved.
 
-**‡ No Bluetooth radio at all.** So the Provision tab cannot reach one — DNS redirect only. And its
+**‡ No Bluetooth radio at all.** So **Add a device** cannot reach one — DNS redirect only. And its
 signup carries no id and no serial, which this add-on has no way to mint, so a factory-fresh feeder
 might be refused before it gets anywhere. Nobody has run one.
 
@@ -291,8 +291,8 @@ A device only ever talks to the URL it was provisioned with, so it has to be red
 real work of setting the project up; everything else configures itself.
 
 **BLE provisioning works on every model** and is the most reliable route. Re-run Wi-Fi setup over
-Bluetooth and hand the device an `apiServers` value pointing here instead of at PetKit. The panel's
-**Provision** tab does it from your browser (Chrome or Edge, on a page served over HTTPS). It is also
+Bluetooth and hand the device an `apiServers` value pointing here instead of at PetKit. In the
+panel, **Devices → Add a device** does it from your browser (Chrome or Edge, on a page served over HTTPS). It is also
 the only way a device ever gets a timezone — one provisioned without it stamps UTC onto its video.
 No HTTPS, or Bluetooth only on a server? [One command](addon/DOCS.md#without-a-browser) does the same.
 
@@ -312,7 +312,7 @@ alone will not do: you would also have to serve a certificate for their name and
 trust it. Use BLE provisioning, which sidesteps HTTPS entirely.
 
 These models also compile the cloud's CA into their `ctrl` binary, so they will not trust any other
-MQTT broker until it is patched. The **Patchers** tab does that for you.
+MQTT broker until it is patched. **Maintenance → Patches** does that for you.
 
 ## 🔧 Under the hood
 

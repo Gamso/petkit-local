@@ -3,6 +3,17 @@ import { onAction, onChange, onToggle, renderSection } from './delegate.js';
 import { help } from './help.js';
 import { SHOW_ALL, entityTable, controlRow } from './entities.js';
 import { DEVLOG_REASONS } from './log.js';
+import { icon } from './icons.js';
+import { parts, onRoute, go } from './route.js';
+import {
+  alertsHtml,
+  glance,
+  tiles,
+  actionsCard,
+  todayCard,
+  cameraCard,
+  loadToday,
+} from './overview.js';
 
 let DEVICES = [];
 let ACCESSORIES = [];
@@ -10,11 +21,9 @@ let ACCESSORIES = [];
 //: instead of flashing empty while a refresh is in flight.
 const DEV_DETAIL = new Map();
 //: Open/closed state, keyed "<deviceId>:<section>". A MAP rather than a Set
-//: because the two defaults differ — a device panel starts open, every
-//: `<details class="adv">` inside it starts closed — and a set can only say
-//: "closed unless listed". Keying by device id is what makes it survive N
-//: panels; without it, expanding diagnostics on one device would expand it on
-//: all of them.
+//: so that a section can also default to open — a set can only say "closed
+//: unless listed". Keying by device id keeps one device's open diagnostics from
+//: opening them on every other.
 const DEV_OPEN = new Map();
 try {
   for (const [k, v] of JSON.parse(localStorage.getItem('devOpen') || '[]')) DEV_OPEN.set(k, !!v);
@@ -45,12 +54,33 @@ function linkBadge(d) {
     : '<span class="badge">HTTP heartbeat</span>';
 }
 
-// ---------------- Devices ----------------
-// One <details> panel per device, all expanded by default. The container is
-// rebuilt wholesale ONLY when the set of device ids changes; every other
-// refresh writes a single panel's summary and body. That is what keeps a
-// WebSocket update on one device from throwing away another device's scroll
-// position, open sections and half-typed input.
+// ---------------- The list, and the one device it opens ----------------
+// `#devices/<key>/<page>`: the key is `d<id>` for a device and `a<id>` for an
+// accessory. On a wide screen the list and the device sit side by side, so with
+// no key the last one looked at is shown; on a phone they are two screens, and
+// no key IS the list (`.picked` in the stylesheet decides which one shows).
+const keyOf = o => (o.kind === 'dev' ? 'd' + o.d.id : 'a' + o.a.petkit_id);
+//: Everything listed, an accessory right after the device that relays for it.
+let ORDER = [];
+//: Keyed like the address: what each entry last looked like, so an unchanged one
+//: is never rewritten under the pointer.
+const LIST_HTML = new Map();
+
+function selection() {
+  const r = parts();
+  if (r[0] && r[0] !== 'devices') return { key: '', page: '', picked: false };
+  let key = r[1] || '';
+  const picked = ORDER.some(o => keyOf(o) === key);
+  if (!picked) {
+    let last = '';
+    try {
+      last = localStorage.getItem('devLast') || '';
+    } catch (_) {}
+    key = ORDER.some(o => keyOf(o) === last) ? last : ORDER.length ? keyOf(ORDER[0]) : '';
+  }
+  return { key, page: (picked && r[2]) || 'overview', picked };
+}
+
 async function loadDevices() {
   const [ds, bleResp] = await Promise.all([api('devices'), api('ble')]);
   const box = document.getElementById('devPanels');
@@ -76,7 +106,8 @@ async function loadDevices() {
   if (!ds.length) {
     box.innerHTML =
       '<div class="empty"><div class="big">🐾</div><b>No devices connected yet</b>' +
-      '<p class="mut">Provision a PetKit device over Bluetooth, or point its <code>apiServers</code> URL at this app.<br>Open the <a data-action="goto-tab" data-tab="provision">Provision</a> tab to start.</p></div>';
+      '<p class="mut">Add a PetKit device over Bluetooth, or point its <code>apiServers</code> URL at this app.</p>' +
+      '<button class="act primary" data-action="goto-tab" data-tab="provision">Add a device</button></div>';
     return;
   }
 
@@ -101,57 +132,180 @@ async function loadDevices() {
 
   // Each accessory follows the device that relays for it, so the relationship
   // reads out of the order rather than out of nesting.
-  const order = [];
+  ORDER = [];
   for (const d of ds) {
-    order.push({ kind: 'dev', d });
-    for (const a of ACCESSORIES.filter(a => a.link_with === d.id)) order.push({ kind: 'ble', a });
+    ORDER.push({ kind: 'dev', d });
+    for (const a of ACCESSORIES.filter(a => a.link_with === d.id))
+      ORDER.push({ kind: 'ble', a, child: true });
   }
   for (const a of ACCESSORIES.filter(a => !ds.some(d => d.id === a.link_with)))
-    order.push({ kind: 'ble', a });
+    ORDER.push({ kind: 'ble', a });
 
-  const rendered = [...box.querySelectorAll('[data-panel-key]')].map(p => p.dataset.panelKey);
-  const wanted = order.map(o => (o.kind === 'dev' ? 'd' + o.d.id : 'a' + o.a.petkit_id));
-  if (rendered.join(',') !== wanted.join(',')) {
-    box.innerHTML = order.map(o => (o.kind === 'dev' ? panelShell(o.d) : accShell(o.a))).join('');
+  paintList(box);
+  showDevice();
+  // The list says how each device is doing, which only its detail knows.
+  for (const d of ds) if (!DEV_DETAIL.has(d.id)) scheduleDetail(d.id);
+}
+
+function paintList(box) {
+  const rendered = [...box.querySelectorAll('.dev-item')].map(p => p.dataset.key);
+  if (!rendered.length || rendered.join(',') !== ORDER.map(keyOf).join(',')) {
+    LIST_HTML.clear();
+    box.innerHTML = `<nav class="devlist" aria-label="Devices">${ORDER.map(
+      o =>
+        `<a class="dev-item${o.child ? ' child' : ''}" href="#devices/${esc(keyOf(o))}" data-key="${esc(keyOf(o))}"></a>`,
+    ).join('')}<a class="dev-add" href="#provision">${icon('plus')}Add a device</a></nav>
+      <div class="devview"></div>`;
   }
-  for (const d of ds) {
-    const panel = devPanel(d.id);
-    if (!panel) continue;
-    panel.querySelector('summary').innerHTML = panelSummary(d);
-    if (panel.open) {
-      if (DEV_DETAIL.has(d.id)) paintPanelBody(d.id);
-      else scheduleDetail(d.id);
+  const { key } = selection();
+  for (const o of ORDER) {
+    const el = box.querySelector('.dev-item[data-key="' + CSS.escape(keyOf(o)) + '"]');
+    if (!el) continue;
+    const html = listItem(o);
+    if (LIST_HTML.get(keyOf(o)) !== html) {
+      el.innerHTML = html;
+      LIST_HTML.set(keyOf(o), html);
     }
+    el.classList.toggle('on', keyOf(o) === key);
+    if (keyOf(o) === key) el.setAttribute('aria-current', 'page');
+    else el.removeAttribute('aria-current');
   }
-  for (const a of ACCESSORIES) {
-    const panel = document.querySelector(
-      '.accpanel[data-id="' + CSS.escape(String(a.petkit_id)) + '"]',
-    );
-    if (!panel) continue;
+}
+
+function listItem(o) {
+  const name = o.kind === 'dev' ? o.d.name : o.a.name;
+  const online = o.kind === 'dev' ? o.d.online : o.a.parent_online;
+  // `online` from the list, which is newer than the detail kept in memory.
+  const g =
+    o.kind === 'dev'
+      ? glance({ ...(DEV_DETAIL.get(o.d.id) || {}), ...o.d, entities: detailEntities(o.d.id) })
+      : online
+        ? glance({ entities: o.a.entities || [] })
+        : { text: 'Its relay is offline', warn: true };
+  const cls = !online ? 'off' : g.warn ? 'warn' : 'on';
+  return `<span class="dot ${cls}"></span><span><b>${esc(name)}</b><small class="${g.warn ? 'warn' : ''}">${g.html || esc(g.text)}</small></span>`;
+}
+const detailEntities = id => (DEV_DETAIL.get(id) || {}).entities || [];
+
+//: The pages of each kind of panel. A page nothing would be on is not offered.
+const DEV_PAGES = [
+  ['overview', 'Overview'],
+  ['settings', 'Settings'],
+  ['schedule', 'Schedule'],
+  ['camera', 'Camera'],
+  ['advanced', 'Advanced'],
+];
+const ACC_PAGES = [
+  ['overview', 'Overview'],
+  ['settings', 'Settings'],
+  ['advanced', 'Advanced'],
+];
+const pagesOf = o =>
+  o.kind === 'ble'
+    ? ACC_PAGES
+    : DEV_PAGES.filter(
+        ([p]) =>
+          (p !== 'camera' || o.d.is_camera) &&
+          (p !== 'schedule' ||
+            o.d.is_feeder ||
+            !DEV_DETAIL.has(o.d.id) ||
+            detailEntities(o.d.id).some(e => ENTITY_SECTION[e.component] === 'schedules') ||
+            (DEV_DETAIL.get(o.d.id).schedules || []).length),
+      );
+
+// Draws the selected device, or only what changed in it.
+function showDevice() {
+  const box = document.getElementById('devPanels');
+  const view = box && box.querySelector('.devview');
+  if (!view) return;
+  const { key, page, picked } = selection();
+  box.classList.toggle('picked', picked);
+  const o = ORDER.find(x => keyOf(x) === key);
+  if (!o) return;
+  if (picked) {
+    try {
+      localStorage.setItem('devLast', key);
+    } catch (_) {}
+  }
+  let panel = view.querySelector('.devpanel');
+  if (!panel || panel.dataset.key !== key) {
+    const id = o.kind === 'dev' ? o.d.id : o.a.petkit_id;
+    view.innerHTML = `<div class="devpanel${o.kind === 'ble' ? ' accpanel' : ''}" data-key="${esc(key)}" data-id="${esc(id)}"><a class="back" href="#devices">${icon('back')}Devices</a><div class="dh"></div><nav class="subnav" aria-label="Pages"></nav><div class="devbody"><p class="mut">Loading…</p></div></div>`;
+    panel = view.querySelector('.devpanel');
+  }
+  const pages = pagesOf(o);
+  const shown = pages.some(([p]) => p === page) ? page : 'overview';
+  panel.dataset.page = shown;
+  setHtml(panel.querySelector('.dh'), o.kind === 'dev' ? panelSummary(o.d) : accSummary(o.a));
+  setHtml(
+    panel.querySelector('.subnav'),
+    pages
+      .map(
+        ([p, label]) =>
+          `<a href="#devices/${esc(key)}/${p}" ${p === shown ? 'class="on" aria-current="page"' : ''}>${label}</a>`,
+      )
+      .join(''),
+  );
+  if (o.kind === 'dev') {
+    if (DEV_DETAIL.has(o.d.id)) paintPanelBody(o.d.id);
+    scheduleDetailIfOld(o.d.id);
+    if (shown === 'overview') loadToday(o.d.id).then(() => paintPanelBody(o.d.id));
+  } else {
     // No lazy detail fetch: /api/ble already carries the whole accessory,
-    // entities and resolved values included.
-    panel.querySelector('summary').innerHTML = accSummary(a);
-    // Not under an open edit form: the hub repaints this on every event, and
-    // that would empty what is being typed.
-    if (panel.open && !panel.querySelector('.ble-edit[open]'))
-      panel.querySelector('.devbody').innerHTML = accBody(a);
+    // entities and resolved values included. Not under an open edit form: the
+    // hub repaints this on every event, and that would empty what is being
+    // typed — unless the page asked for is another one.
+    const body = panel.querySelector('.devbody');
+    if (body.dataset.page === shown && panel.querySelector('.ble-edit[open]')) return;
+    paintBody(body, shown, accBody(o.a, shown));
   }
+}
+onRoute(([tab]) => {
+  if (tab && tab !== 'devices') return;
+  const box = document.getElementById('devPanels');
+  if (box && box.querySelector('.devlist')) {
+    paintList(box);
+    showDevice();
+  }
+});
+
+/** Assign only on change: rewriting equal markup still closes what is open. */
+function setHtml(el, html) {
+  if (el._html === html) return;
+  el.innerHTML = html;
+  el._html = html;
+}
+
+// Never redraw under someone typing: with a refresh every few seconds, a repaint
+// would silently wipe a half-typed command or schedule. A pressed button or
+// switch keeps the focus too, but there is nothing in it to lose, so the page is
+// drawn and the focus given back.
+function paintBody(body, page, html) {
+  const turned = body.dataset.page !== page;
+  const at = document.activeElement;
+  const inside = body.contains(at) ? at : null;
+  if (!turned && inside && inside.matches('input:not([type=checkbox]),select,textarea')) return;
+  if (!turned && body._html === html) return;
+  const again =
+    inside &&
+    ['action', 'change', 'key', 'cap', 'sec']
+      .filter(k => inside.dataset[k])
+      .map(k => `[data-${k}="${CSS.escape(inside.dataset[k])}"]`)
+      .join('');
+  body.innerHTML = html;
+  body._html = html;
+  body.dataset.page = page;
+  if (again) {
+    const el = body.querySelector(again);
+    if (el) el.focus({ preventScroll: true });
+  }
+  // Sections that fill themselves: open ones have to be filled again.
+  body.querySelectorAll('details[open][data-sec]').forEach(fillSection);
 }
 
 const devPanel = id =>
-  document.querySelector('.devpanel[data-id="' + CSS.escape(String(id)) + '"]');
+  document.querySelector('.devpanel:not(.accpanel)[data-id="' + CSS.escape(String(id)) + '"]');
 
-function panelShell(d) {
-  return `<details class="devpanel" data-panel-key="d${esc(d.id)}" data-toggle="dev-panel" data-id="${esc(d.id)}" data-sec="panel" ${
-    secOpen(d.id, 'panel', true) ? 'open' : ''
-  }><summary class="dh"></summary><div class="devbody"></div></details>`;
-}
-
-function accShell(a) {
-  return `<details class="devpanel accpanel" data-panel-key="a${esc(a.petkit_id)}" data-toggle="acc-panel" data-id="${esc(a.petkit_id)}" data-sec="panel" ${
-    secOpen(a.petkit_id, 'panel', true) ? 'open' : ''
-  }><summary class="dh"></summary><div class="devbody"></div></details>`;
-}
 // The stream addresses are the one thing on this page you paste somewhere else,
 // and they are too long to select by hand in a scrolling <code>.
 onAction('copy-url', el => {
@@ -164,15 +318,6 @@ onAction('ble-read-now', async el => {
   toast(r && r.ok ? 'Asked the relay for a reading' : 'Error: ' + ((r && r.error) || '?'));
   loadDevices();
 });
-onToggle('acc-panel', el => {
-  const id = Number(el.dataset.id);
-  setSecOpen(id, 'panel', el.open);
-  if (el.open) {
-    const a = ACCESSORIES.find(x => x.petkit_id === id);
-    if (a) el.querySelector('.devbody').innerHTML = accBody(a);
-  }
-});
-
 // Two clocks, not one, because they fail differently: never heard is the
 // pairing (scan type, MAC, relay list), heard but never read is what happens
 // once the link is up — a fountain that answers its parent and has not
@@ -203,13 +348,16 @@ function accActions(a, actions) {
     return `<div class="card notice stop"><b>Cannot be read or set right now.</b>
     <p class="sub" style="margin:6px 0 0">${esc(a.unreachable_reason)}.${
       a.parent_firmware_job
-        ? ` The ESP32 firmware job on the <a data-action="goto-tab" data-tab="patchers">Patchers</a> tab is what puts a ${esc(a.parent_name)} on the local broker.`
+        ? ` The ESP32 firmware job on the <a data-action="goto-tab" data-tab="patchers">Patches</a> page is what puts a ${esc(a.parent_name)} on the local broker.`
         : ''
     } Its values below are the last ones it reported.</p></div>`;
+  // Read now is about the relay rather than the accessory, and is beside its
+  // name (`accSummary`). These are the accessory's own.
+  if (!actions.length) return '';
   return `<div class="card"><h3>Actions${help(
-    'Read now is about the relay rather than the accessory: it speaks only when its parent is told to open a Bluetooth session, and otherwise that happens on a timer up to the poll interval away. The rest are the accessory’s own — a filter reset carries no settings and is the one write that works before it has ever reported.',
+    'A filter reset carries no settings, so it is the one write that works before the accessory has ever reported.',
   )}</h3>
-    <div><button class="act" data-action="ble-read-now" data-id="${esc(a.petkit_id)}">Read now</button>${actions
+    <div>${actions
       .map(
         e =>
           `<button class="act" data-action="press-entity" data-id="${esc(a.petkit_id)}" data-key="${esc(e.key)}" data-kind="ble" data-name="${esc(e.name)}">${esc(e.name)}</button>`,
@@ -223,59 +371,82 @@ function accActions(a, actions) {
 // Offline still wins, because without that parent on the network the accessory
 // is not merely idle, it is unaddressable.
 function accSummary(a) {
-  const seen = accClocks(a);
-  return `<span class="dot ${a.parent_online ? 'on' : 'off'}"></span>
-    <b class="dp-name" title="${esc(a.name)}">${esc(a.name)}</b>
-    <span class="chip">${esc(a.ble_type.toUpperCase())} · #${esc(a.petkit_id)}</span>
-    ${a.parent_online ? '<span class="badge ble">BLE</span>' : '<span class="badge off">offline</span>'}
+  return `<div class="grow"><h2>${esc(a.name)}</h2>
+    <div class="mut">${a.parent_online ? '<span class="badge ble">Bluetooth</span>' : '<span class="badge off">offline</span>'}
     ${a.parent_online && !a.reachable ? `<span class="badge warn" title="${esc(a.unreachable_reason)}">parent on HTTP</span>` : ''}
-    ${a.parent_name ? `<span class="badge">relayed by ${esc(a.parent_name)}</span>` : '<span class="badge bad">no parent</span>'}
-    <span class="grow"></span>
-    <span class="mut dp-meta">${esc((a.entities || []).length)} entities · ${esc(seen)}</span>`;
+    ${a.parent_name ? `relayed by ${esc(a.parent_name)}` : '<span class="badge bad">no parent</span>'} · ${esc(accClocks(a))}</div></div>
+    ${a.reachable && !a.reports_via_parent ? `<button class="act" data-action="ble-read-now" data-id="${esc(a.petkit_id)}" title="The accessory only speaks when its relay opens a Bluetooth session to it; otherwise that happens on a timer.">${icon('refresh')}Read now</button>` : ''}
+    <button class="act" data-action="ble-edit-open" data-id="${esc(a.petkit_id)}">${icon('edit')}Edit</button>`;
 }
+// Edit is a section of the Settings page; the button beside the name opens it.
+onAction('ble-edit-open', el => {
+  setSecOpen(el.dataset.id, 'edit', true);
+  go('devices', 'a' + el.dataset.id, 'settings');
+  showDevice();
+  const box = document.querySelector('.ble-edit');
+  if (box) {
+    box.open = true;
+    box.scrollIntoView({ block: 'center' });
+  }
+});
 
-function accBody(a) {
+function accBody(a, page) {
   const ents = a.entities || [];
   const sensors = ents.filter(e => e.component === 'sensor' || e.component === 'binary_sensor');
   const controls = ents.filter(e => ['switch', 'number', 'select'].includes(e.component));
   const actions = ents.filter(e => e.component === 'button');
-  return `<div class="dh"></div>
-  <div class="meta">
-    <div><div class="m-k">Bluetooth address</div><div class="m-v"><code>${esc(a.mac)}</code></div></div>
-    <div><div class="m-k">Relayed by</div><div class="m-v">${a.parent_name ? esc(a.parent_name) + ' #' + esc(a.link_with) : '—'}</div></div>
-    <div><div class="m-k">Serial</div><div class="m-v">${esc(a.serial_number || '—')}</div></div>
-    <div><div class="m-k">Last heard</div><div class="m-v">${a.reports_via_parent ? 'through its parent' : esc(relTime(a.last_heard))}</div></div>
-    <div><div class="m-k">Last reading</div><div class="m-v">${esc(relTime(a.last_seen))}</div></div>
-    <div><div class="m-k">Poll interval</div><div class="m-v">${esc(a.poll_every)}s</div></div>
-    <div><div class="m-k">Scan type</div><div class="m-v">${esc(a.wire_entry ? a.wire_entry.type : '—')}</div></div>
-  </div>
+  // A number is a duration somebody sets once; the rest is used every day.
+  const daily = controls.filter(e => e.component !== 'number');
+  const tuning = controls.filter(e => e.component === 'number');
+  const card = (title, list, note) =>
+    list.length
+      ? `<div class="card"><h3>${title}</h3><fieldset ${a.reachable ? '' : 'disabled'}><div class="ctrls">${list
+          .map(e => controlRow(a.petkit_id, e, 'ble'))
+          .join('')}</div></fieldset>${note}</div>`
+      : '';
+  if (page === 'settings')
+    return `${card(
+      'Timings',
+      tuning,
+      '<p class="sub" style="margin:8px 0 0">Settings travel as one block, so a change needs a reading first — before the accessory has reported, a write is refused rather than guessed at.</p>',
+    )}
+    ${a.modelInfo ? modelCard(a.modelInfo, a.petkit_id, 'ble') : ''}
+    ${accEdit(a)}`;
+  if (page === 'advanced')
+    return `<div class="card"><div class="meta">
+      <div><div class="m-k">Bluetooth address</div><div class="m-v"><code>${esc(a.mac)}</code></div></div>
+      <div><div class="m-k">Relayed by</div><div class="m-v">${a.parent_name ? esc(a.parent_name) + ' #' + esc(a.link_with) : '—'}</div></div>
+      <div><div class="m-k">Model</div><div class="m-v">${esc(a.ble_type.toUpperCase())} #${esc(a.petkit_id)}</div></div>
+      <div><div class="m-k">Serial</div><div class="m-v">${esc(a.serial_number || '—')}</div></div>
+      <div><div class="m-k">Last heard</div><div class="m-v">${a.reports_via_parent ? 'through its parent' : esc(relTime(a.last_heard))}</div></div>
+      <div><div class="m-k">Last reading</div><div class="m-v">${esc(relTime(a.last_seen))}</div></div>
+      <div><div class="m-k">Poll interval</div><div class="m-v">${esc(a.poll_every)}s</div></div>
+      <div><div class="m-k">Scan type</div><div class="m-v">${esc(a.wire_entry ? a.wire_entry.type : '—')}</div></div>
+    </div></div>
+    <div class="card"><h3>State</h3>${
+      sensors.length
+        ? entityTable({ id: a.petkit_id, entities: ents }, sensors)
+        : '<p class="mut" style="margin:0">Nothing reported yet.</p>'
+    }
+    <details class="adv"><summary>Raw parsed state JSON</summary><pre>${esc(JSON.stringify(a.state, null, 2))}</pre></details></div>`;
+  return `${alertsHtml({ entities: ents })}
   ${
     a.scan_type_is_guessed
       ? `<div class="card notice"><b>The scan type for this model is a guess.</b>
     <p class="sub" style="margin:6px 0 0">Nobody has captured what a real ${esc(a.ble_type.toUpperCase())} pairing carries, so
     <code>${esc(a.wire_entry ? a.wire_entry.type : '?')}</code> is borrowed from its product line. If this accessory never reports,
-    that number is the first thing to change — unpair and pair again with a different <b>Scan type</b> under Advanced,
+    that number is the first thing to change — press <b>Edit</b>, set another <b>Scan type</b>,
     and please say which value worked.</p></div>`
       : ''
   }
-  ${accActions(a, actions)}
-  ${a.modelInfo ? modelCard(a.modelInfo, a.petkit_id, 'ble') : ''}
+  ${tiles(ents)}
   ${
-    sensors.length
-      ? `<div class="card"><h3>State</h3>
-    ${entityTable({ id: a.petkit_id, entities: ents }, sensors)}
-    <details class="adv"><summary>Raw parsed state JSON</summary><pre>${esc(JSON.stringify(a.state, null, 2))}</pre></details></div>`
-      : `<div class="card"><h3>State</h3><p class="mut" style="margin:0">Nothing reported yet. An accessory only speaks when its parent is asked to open a Bluetooth session to it.</p></div>`
+    sensors.length || a.reports_via_parent
+      ? ''
+      : '<div class="card"><p class="mut" style="margin:0">Nothing reported yet. An accessory only speaks when its parent is asked to open a Bluetooth session to it.</p></div>'
   }
-  ${
-    controls.length
-      ? `<div class="card"><h3>Controls</h3><fieldset ${a.reachable ? '' : 'disabled'} style="border:0;padding:0;margin:0;min-width:0"><div class="ctrls">${controls
-          .map(e => controlRow(a.petkit_id, e, 'ble'))
-          .join('')}</div></fieldset>
-    <p class="sub" style="margin:8px 0 0">Settings travel as one block, so a change needs a reading first — before the accessory has reported, a write is refused rather than guessed at.</p></div>`
-      : ''
-  }
-  ${accEdit(a)}`;
+  ${card('Controls', daily, '')}
+  ${accActions(a, actions)}`;
 }
 
 // The pairing, open to correction. Its model and its number are not here: they
@@ -283,7 +454,7 @@ function accBody(a) {
 // A K3 has no relay session, hence neither a pace nor a scan type.
 function accEdit(a) {
   const parents = DEVICES.filter(d => !a.reports_via_parent || d.is_litter || d.id === a.link_with);
-  return `<div class="card"><details class="adv ble-edit"><summary>Edit</summary>
+  return `<div class="card"><details class="adv ble-edit" data-toggle="dev-sec" data-id="${esc(a.petkit_id)}" data-sec="edit" ${secOpen(a.petkit_id, 'edit', false) ? 'open' : ''}><summary>Edit the pairing</summary>
     <div class="row" style="margin-top:8px">
       <div class="col"><label class="mut">Relayed by</label><select class="ble-parent">${
         a.parent_name ? '' : '<option value="0">no parent</option>'
@@ -312,7 +483,9 @@ function accEdit(a) {
 }
 // Closed first, or the repaint that shows the saved values would be held back.
 function closeAccEdit(el) {
-  el.closest('.ble-edit').open = false;
+  const box = el.closest('.ble-edit');
+  setSecOpen(box.dataset.id, 'edit', false);
+  box.open = false;
   loadDevices();
 }
 onAction('ble-edit-cancel', closeAccEdit);
@@ -340,36 +513,23 @@ onAction('ble-save', async el => {
   closeAccEdit(el);
 });
 
-// The header stays readable when collapsed, so it carries everything the old
-// grid card showed — including the BLE accessory line, which lived ONLY on that
-// card and would otherwise have been lost with it.
 function panelSummary(d) {
-  return `<span class="dot ${d.online ? 'on' : 'off'}"></span>
-    <b class="dp-name" title="${esc(d.name)}">${esc(d.name)}</b>
-    <span class="chip">${esc(d.type.toUpperCase())} · #${esc(d.id)}</span>
-    ${linkBadge(d)}
-    ${d.ble.length ? `<span class="badge">+${esc(d.ble.length)} BLE: ${d.ble.map(b => esc(b.type.toUpperCase())).join(', ')}</span>` : ''}
-    <span class="grow"></span>
-    <span class="mut dp-meta">${esc(d.entities)} entities · ${esc(d.queue)} queued · ${relTime(d.last_heartbeat || d.last_state_report || d.last_seen)}</span>`;
+  const reboot = ((DEV_DETAIL.get(d.id) || {}).actions || []).find(x => x.key === 'reboot');
+  return `<div class="grow"><h2>${esc(d.name)}</h2>
+    <div class="mut">${linkBadge(d)} Last message ${esc(relTime(lastHeard(d)))}${d.queue ? ` · ${esc(d.queue)} command${d.queue > 1 ? 's' : ''} waiting` : ''}</div></div>
+    ${reboot ? `<button class="act" data-action="send-action" data-id="${esc(d.id)}" data-key="reboot" data-destructive="1" data-name="${esc(reboot.name)}">${icon('refresh')}${esc(reboot.name)}</button>` : ''}`;
 }
+// Any transport: a device on MQTT stops sending the HTTP heartbeat, so "last
+// heartbeat: never" is what its healthiest state looks like.
+const lastHeard = d => Math.max(d.last_seen || 0, d.last_heartbeat || 0, d.last_mqtt || 0);
 
-onToggle('dev-panel', el => {
-  const id = Number(el.dataset.id);
-  setSecOpen(id, 'panel', el.open);
-  if (el.open) {
-    if (DEV_DETAIL.has(id)) paintPanelBody(id);
-    scheduleDetail(id);
-  } else {
-    // Drop the markup of a collapsed panel: it is not visible, it would keep
-    // refreshing pointlessly, and with several devices it is a lot of DOM.
-    const body = el.querySelector('.devbody');
-    if (body) body.innerHTML = '';
-  }
-});
+function fillSection(el) {
+  if (el.dataset.sec === 'sounds') loadSounds(el.dataset.id);
+  if (el.dataset.sec === 'deferred') loadDeferred(el.dataset.id);
+}
 onToggle('dev-sec', el => {
   setSecOpen(Number(el.dataset.id), el.dataset.sec, el.open);
-  if (el.dataset.sec === 'sounds' && el.open) loadSounds(el.dataset.id);
-  if (el.dataset.sec === 'deferred' && el.open) loadDeferred(el.dataset.id);
+  if (el.open) fillSection(el);
 });
 
 // One request per device: the sidecars the detail view needs are folded into
@@ -382,14 +542,10 @@ async function fetchDeviceDetail(id) {
 
 function paintPanelBody(id) {
   const panel = devPanel(id);
-  if (!panel || !panel.open) return;
-  const body = panel.querySelector('.devbody');
   const d = DEV_DETAIL.get(id);
-  if (!body || !d) return;
-  // Never redraw under the user's cursor: with N panels auto-refreshing every
-  // ~10s, a repaint would silently wipe a half-typed raw command or schedule.
-  if (body.contains(document.activeElement)) return;
-  body.innerHTML = renderPanelBody(d);
+  if (!panel || !d) return;
+  const page = panel.dataset.page || 'overview';
+  paintBody(panel.querySelector('.devbody'), page, renderPanelBody(d, page));
 }
 
 // The device echoes back which mugshots it actually holds, as the
@@ -769,7 +925,7 @@ function importFromCloudBlock(id) {
   </div>`;
 }
 
-function renderPanelBody(d) {
+function renderPanelBody(d, page) {
   const ents = d.entities || [];
   const section = e => ENTITY_SECTION[e.component];
   // Capability toggles get their own card below, and the AI detections live on
@@ -794,57 +950,13 @@ function renderPanelBody(d) {
   const media = ents.filter(e => section(e) === 'camera');
   const unrouted = ents.filter(e => !section(e));
   const hbAgo = d.last_heartbeat ? relTime(d.last_heartbeat) : 'never';
-  return `
-  <div class="card">
-    <div class="meta">
-      <div><div class="m-k">Serial</div><div class="m-v">${esc(d.sn) || '—'}</div></div>
-      <div><div class="m-k">MAC</div><div class="m-v">${esc(d.mac) || '—'}</div></div>
-      <div><div class="m-k">Firmware</div><div class="m-v">${esc(d.firmware) || '—'}</div></div>
-      <div><div class="m-k">Last heartbeat</div><div class="m-v">${hbAgo}</div></div>
-      <div><div class="m-k">Last state</div><div class="m-v">${d.last_state_report ? relTime(d.last_state_report) : 'never'}</div></div>
-      <div><div class="m-k">Queued cmds</div><div class="m-v">${esc(d.queue)}</div></div>
-      <div><div class="m-k">HTTP / MQTT</div><div class="m-v">${esc(d.http_count)} / ${esc(d.mqtt_count)}</div></div>
-      <div><div class="m-k">ProductKey</div><div class="m-v"><code>${esc(d.pk)}</code></div></div>
-      <div><div class="m-k">DeviceName</div><div class="m-v"><code>${esc(d.dn)}</code></div></div>
-    </div>
-  </div>
-
-  ${
-    !d.actions.length && !controls.length && !sensors.length
-      ? `<div class="card">
-    <p class="sub" style="margin:0">This device type (<code>${esc(d.type.toUpperCase())}</code>) isn\'t recognized, so no Home Assistant entities are defined for it. It still connects, appears here, and its traffic is logged — you can send raw commands below.</p></div>`
-      : ''
-  }
-
-  ${
-    d.actions.length
-      ? `<div class="card"><h3>Actions${help(
-          d.mqtt_connected
-            ? 'This device has a live MQTT session, so a command reaches it immediately.'
-            : "This device is not on MQTT, so a command waits in a queue until its next HTTP heartbeat — about 10 seconds. Nothing is lost, it just isn't instant.",
-        )}</h3>
-    <div>${d.actions.map(a => `<button class="act${a.destructive ? ' danger' : ''}" data-action="send-action" data-id="${esc(d.id)}" data-key="${esc(a.key)}" data-destructive="${a.destructive ? 1 : 0}" data-name="${esc(a.name)}">${esc(a.name)}</button>${a.description ? help(a.description) : ''}`).join('')}</div>
-    <span class="cmd-out mut" style="display:inline-block;margin-top:6px"></span></div>`
-      : ''
-  }
-
-  ${
-    controls.length
-      ? `<div class="card"><h3>Controls</h3>
+  if (page === 'settings')
+    return `${
+      controls.length
+        ? `<div class="card"><h3>Controls</h3>
     <div class="ctrls">${controls.map(e => controlRow(d.id, e)).join('')}</div></div>`
-      : ''
-  }
-
-  ${
-    sensors.length
-      ? `<div class="card"><h3>State${help(
-          'What this device is reporting right now. "Show every entity" adds the controls, buttons and event entities too — the full list Home Assistant has, so you can check the two agree.',
-        )}</h3>
-    ${entityTable(d, sensors)}
-    <label class="showall"><input type="checkbox" data-change="show-all-entities" data-id="${esc(d.id)}" ${SHOW_ALL.has(d.id) ? 'checked' : ''}> <span class="mut">Show every entity (${esc(ents.length)})</span></label>
-    <details class="adv" data-toggle="dev-sec" data-id="${esc(d.id)}" data-sec="rawstate" ${secOpen(d.id, 'rawstate', false) ? 'open' : ''}><summary>Raw parsed state JSON</summary><pre>${esc(JSON.stringify(d.state, null, 2))}</pre></details></div>`
-      : ''
-  }
+        : ''
+    }
 
   ${
     d.is_camera && d.capInfo
@@ -856,6 +968,8 @@ function renderPanelBody(d) {
       .join('')}</div></div>`
       : ''
   }
+
+  ${d.modelInfo ? modelCard(d.modelInfo, d.id) : ''}
 
   ${
     d.timezoneInfo
@@ -878,24 +992,6 @@ function renderPanelBody(d) {
       <button class="mini" data-action="set-timezone" data-id="${esc(d.id)}">Set</button></span></label></div></div>`
       : ''
   }
-
-  ${d.modelInfo ? modelCard(d.modelInfo, d.id) : ''}
-
-  ${
-    d.logInfo
-      ? `<div class="card"><h3>Debug log collection${help(
-          'Lets the device upload its own devRun.log here instead of to PetKit. Needs the cacert patcher, since the upload is HTTPS to our self-signed bucket. The device decides when to send one — a reboot is the usual trigger.',
-        )}</h3>
-    <p class="sub">The firmware's own view of what it was doing, in the <a data-action="goto-tab" data-tab="log">Log</a> tab.${
-      d.logInfo.reason
-        ? ` <b>Cannot collect right now:</b> ${esc(DEVLOG_REASONS[d.logInfo.reason] || d.logInfo.reason)}.`
-        : ''
-    }</p>
-    <div class="ctrls"><label class="ctrl"><span>Collect debug logs</span>
-      <span class="sw"><input type="checkbox" ${d.logInfo.log_upload_enabled ? 'checked' : ''} data-change="set-log-upload" data-id="${esc(d.id)}"><span class="sl"></span></span></label></div></div>`
-      : ''
-  }
-
 
   <div class="card"><h3>BLE accessories${help(
     "The device never goes looking for accessories: it asks us for a list of Bluetooth addresses and scans for exactly those, and no firmware can report a new one back. Pairing normally happens in PetKit's app, so with the app gone it has to be entered here.",
@@ -942,70 +1038,10 @@ function renderPanelBody(d) {
       </details>
       <div style="margin-top:10px"><button class="act" data-action="ble-pair" data-id="${esc(d.id)}">Pair accessory</button></div>
     </details>
-  </div>
+  </div>`;
 
-  ${renderSection('schedules', d, schedules)}
-
-  ${
-    media.length
-      ? `<div class="card"><h3>Camera &amp; media${help(
-          'Live view comes from this app’s own go2rtc, which reads the device and republishes it as RTSP. It only pulls from the device while somebody is watching. Recordings arrive whether or not any of this is set up.',
-        )}</h3>
-    <p class="sub">Recorded clips and snapshots are in the <a data-action="goto-tab" data-tab="timeline">Timeline</a> and in Home Assistant's media browser.</p>
-    ${
-      // Talking needs the device's IP and the Two-Way Talk patcher, NOT the
-      // live stream. The button used to sit inside the RTSP block below and
-      // vanished with it: `streams` is empty until a probe has confirmed the
-      // stream again, which after a restart or a patcher's reboot can take
-      // minutes, and the button was gone for exactly that long.
-      d.is_camera
-        ? `<div style="display:flex;gap:8px;margin:6px 0 10px;align-items:center;flex-wrap:wrap"><button class="act" data-action="talk-ptt" data-id="${esc(String(d.id))}"${d.state && d.state.ip ? '' : ' disabled'} title="Click to talk through the device speaker, click again to stop">🎙 Talk</button><span class="mut" id="talk-status-${esc(String(d.id))}">${d.state && d.state.ip ? '' : 'waiting for the device to report its address'}</span>${help(
-            'Click to start talking, click again to stop; a talk ends by itself after 20 seconds, when this tab is hidden, or on Escape. Needs the Two-Way Talk patcher on the Patchers tab and microphone permission in the browser (asked on the first click). Half-duplex: the camera audio a Home Assistant card may be playing is not muted here, so expect an echo if both run on the same machine.',
-          )}</div>`
-        : ''
-    }
-    ${
-      // The stream addresses live HERE and not on the Patchers tab: that card is
-      // about applying and undoing a change to the firmware, and once it is
-      // applied the address is just another fact about the device.
-      d.streams && d.streams.rtsp
-        ? `${renderSection('live', d)}<div style="margin:6px 0 10px"><label class="mut">Live view — give this one to Home Assistant${help(
-            'Add it as a Generic Camera. Do NOT use the device’s own address below for that: Home Assistant opens a stream with PyAV, and the device’s FLV segfaults libav and restarts the whole of HA. go2rtc stands between the two.',
-          )}</label>
-      <div style="display:flex;gap:6px;margin-top:4px;align-items:center"><code style="flex:1;overflow-x:auto">${esc(d.streams.rtsp)}</code><button class="mini" data-action="copy-url" data-url="${esc(d.streams.rtsp)}">Copy</button></div>
-      <details class="adv" style="margin-top:6px"><summary>Straight from the device (VLC, ffmpeg — not Home Assistant)</summary>
-        ${Object.entries(d.streams)
-          .filter(([k]) => k !== 'rtsp')
-          .map(
-            ([k, url]) =>
-              `<div style="display:flex;gap:6px;margin-top:4px;align-items:center"><span class="mut" style="min-width:56px">${esc(k)}</span><code style="flex:1;overflow-x:auto">${esc(url)}</code><button class="mini" data-action="copy-url" data-url="${esc(url)}">Copy</button></div>`,
-          )
-          .join('')}</details></div>`
-        : `<p class="sub mut">No live stream. The device is only checked for one every few minutes, and it answers with a stream once <b>Local Camera Streaming</b> is applied on the <a data-action="goto-tab" data-tab="patchers">Patchers</a> tab.</p>`
-    }
-    <table class="stbl"><tbody>${
-      // The camera/image entities themselves are deliberately NOT listed with a
-      // value: they carry no `value_path` (their bytes go to their own topic),
-      // so every row read "—" and the table said nothing. What is worth showing
-      // is where the media actually is.
-      d.state && d.state.lastClipPath
-        ? `<tr><td>Last clip</td><td colspan="2"><code>${esc(d.state.lastClipPath)}</code></td></tr>`
-        : ''
-    }<tr><td>Entities</td><td colspan="2" class="mut">${media.map(e => `<code>${esc(e.key)}</code>`).join(' ')}</td></tr></tbody></table></div>`
-      : ''
-  }
-
-  ${
-    unrouted.length
-      ? `<div class="card" style="border-color:var(--warn)"><h3>Not shown above</h3>
-    <p class="sub">These entities are published to Home Assistant but this panel has no card for them, which means <code>ENTITY_SECTION</code> in <code>devices.js</code> is missing an entry. Please report it.</p>
-    <table class="stbl"><tbody>${unrouted
-      .map(
-        e => `<tr><td>${esc(e.name)}</td><td>${esc(e.component)}</td><td>${esc(e.key)}</td></tr>`,
-      )
-      .join('')}</tbody></table></div>`
-      : ''
-  }
+  if (page === 'schedule')
+    return `${renderSection('schedules', d, schedules)}
 
   ${
     d.is_feeder
@@ -1021,7 +1057,57 @@ function renderPanelBody(d) {
     <p class="sub" style="margin-top:4px">Date, time, portions hopper 1, portions hopper 2.</p>
   </details></div>`
       : ''
-  }
+  }`;
+
+  if (page === 'camera')
+    return `${
+      media.length
+        ? `<div class="card"><h3>Camera &amp; media${help(
+            'Live view comes from this app’s own go2rtc, which reads the device and republishes it as RTSP. It only pulls from the device while somebody is watching. Recordings arrive whether or not any of this is set up.',
+          )}</h3>
+    <p class="sub">Recorded clips and snapshots are in the <a data-action="goto-tab" data-tab="timeline">Timeline</a> and in Home Assistant's media browser.</p>
+    ${
+      // Talking needs the device's IP and the Two-Way Talk patcher, NOT the
+      // live stream. The button used to sit inside the RTSP block below and
+      // vanished with it: `streams` is empty until a probe has confirmed the
+      // stream again, which after a restart or a patcher's reboot can take
+      // minutes, and the button was gone for exactly that long.
+      d.is_camera
+        ? `<div style="display:flex;gap:8px;margin:6px 0 10px;align-items:center;flex-wrap:wrap"><button class="act" data-action="talk-ptt" data-id="${esc(String(d.id))}"${d.state && d.state.ip ? '' : ' disabled'} title="Click to talk through the device speaker, click again to stop">🎙 Talk</button><span class="mut" id="talk-status-${esc(String(d.id))}">${d.state && d.state.ip ? '' : 'waiting for the device to report its address'}</span>${help(
+            'Click to start talking, click again to stop; a talk ends by itself after 20 seconds, when this tab is hidden, or on Escape. Needs the Two-Way Talk patch on the Maintenance page and microphone permission in the browser (asked on the first click). Half-duplex: the camera audio a Home Assistant card may be playing is not muted here, so expect an echo if both run on the same machine.',
+          )}</div>`
+        : ''
+    }
+    ${
+      // The stream addresses live HERE and not on the Patches page: that card is
+      // about applying and undoing a change to the firmware, and once it is
+      // applied the address is just another fact about the device.
+      d.streams && d.streams.rtsp
+        ? `${renderSection('live', d)}<div style="margin:6px 0 10px"><label class="mut">Live view — give this one to Home Assistant${help(
+            'Add it as a Generic Camera. Do NOT use the device’s own address below for that: Home Assistant opens a stream with PyAV, and the device’s FLV segfaults libav and restarts the whole of HA. go2rtc stands between the two.',
+          )}</label>
+      <div style="display:flex;gap:6px;margin-top:4px;align-items:center"><code style="flex:1;overflow-x:auto">${esc(d.streams.rtsp)}</code><button class="mini" data-action="copy-url" data-url="${esc(d.streams.rtsp)}">Copy</button></div>
+      <details class="adv" style="margin-top:6px"><summary>Straight from the device (VLC, ffmpeg — not Home Assistant)</summary>
+        ${Object.entries(d.streams)
+          .filter(([k]) => k !== 'rtsp')
+          .map(
+            ([k, url]) =>
+              `<div style="display:flex;gap:6px;margin-top:4px;align-items:center"><span class="mut" style="min-width:56px">${esc(k)}</span><code style="flex:1;overflow-x:auto">${esc(url)}</code><button class="mini" data-action="copy-url" data-url="${esc(url)}">Copy</button></div>`,
+          )
+          .join('')}</details></div>`
+        : `<p class="sub mut">No live stream. The device is only checked for one every few minutes, and it answers with a stream once <b>Local Camera Streaming</b> is applied on the <a data-action="goto-tab" data-tab="patchers">Patches</a> page.</p>`
+    }
+    <table class="stbl"><tbody>${
+      // The camera/image entities themselves are deliberately NOT listed with a
+      // value: they carry no `value_path` (their bytes go to their own topic),
+      // so every row read "—" and the table said nothing. What is worth showing
+      // is where the media actually is.
+      d.state && d.state.lastClipPath
+        ? `<tr><td>Last clip</td><td colspan="2"><code>${esc(d.state.lastClipPath)}</code></td></tr>`
+        : ''
+    }<tr><td>Entities</td><td colspan="2" class="mut">${media.map(e => `<code>${esc(e.key)}</code>`).join(' ')}</td></tr></tbody></table></div>`
+        : ''
+    }
 
   ${
     d.is_camera && d.is_feeder
@@ -1034,6 +1120,60 @@ function renderPanelBody(d) {
     </div>
   </details></div>`
       : ''
+  }`;
+
+  if (page === 'advanced')
+    return `<div class="card">
+    <div class="meta">
+      <div><div class="m-k">Model</div><div class="m-v">${esc(d.type.toUpperCase())} #${esc(d.id)}</div></div>
+      <div><div class="m-k">Serial</div><div class="m-v">${esc(d.sn) || '—'}</div></div>
+      <div><div class="m-k">MAC</div><div class="m-v">${esc(d.mac) || '—'}</div></div>
+      <div><div class="m-k">Firmware</div><div class="m-v">${esc(d.firmware) || '—'}</div></div>
+      <div><div class="m-k">Last heartbeat</div><div class="m-v">${hbAgo}</div></div>
+      <div><div class="m-k">Last state</div><div class="m-v">${d.last_state_report ? relTime(d.last_state_report) : 'never'}</div></div>
+      <div><div class="m-k">Queued cmds</div><div class="m-v">${esc(d.queue)}</div></div>
+      <div><div class="m-k">HTTP / MQTT</div><div class="m-v">${esc(d.http_count)} / ${esc(d.mqtt_count)}</div></div>
+      <div><div class="m-k">ProductKey</div><div class="m-v"><code>${esc(d.pk)}</code></div></div>
+      <div><div class="m-k">DeviceName</div><div class="m-v"><code>${esc(d.dn)}</code></div></div>
+    </div>
+  </div>
+
+  ${
+    sensors.length
+      ? `<div class="card"><h3>State${help(
+          'What this device is reporting right now. "Show every entity" adds the controls, buttons and event entities too — the full list Home Assistant has, so you can check the two agree.',
+        )}</h3>
+    ${entityTable(d, sensors)}
+    <label class="showall"><input type="checkbox" data-change="show-all-entities" data-id="${esc(d.id)}" ${SHOW_ALL.has(d.id) ? 'checked' : ''}> <span class="mut">Show every entity (${esc(ents.length)})</span></label>
+    <details class="adv" data-toggle="dev-sec" data-id="${esc(d.id)}" data-sec="rawstate" ${secOpen(d.id, 'rawstate', false) ? 'open' : ''}><summary>Raw parsed state JSON</summary><pre>${esc(JSON.stringify(d.state, null, 2))}</pre></details></div>`
+      : ''
+  }
+
+  ${
+    d.logInfo
+      ? `<div class="card"><h3>Debug log collection${help(
+          'Lets the device upload its own devRun.log here instead of to PetKit. Needs the cacert patcher, since the upload is HTTPS to our self-signed bucket. The device decides when to send one — a reboot is the usual trigger.',
+        )}</h3>
+    <p class="sub">The firmware's own view of what it was doing, in the <a data-action="goto-tab" data-tab="log">Logs</a> page.${
+      d.logInfo.reason
+        ? ` <b>Cannot collect right now:</b> ${esc(DEVLOG_REASONS[d.logInfo.reason] || d.logInfo.reason)}.`
+        : ''
+    }</p>
+    <div class="ctrls"><label class="ctrl"><span>Collect debug logs</span>
+      <span class="sw"><input type="checkbox" ${d.logInfo.log_upload_enabled ? 'checked' : ''} data-change="set-log-upload" data-id="${esc(d.id)}"><span class="sl"></span></span></label></div></div>`
+      : ''
+  }
+
+  ${
+    unrouted.length
+      ? `<div class="card" style="border-color:var(--warn)"><h3>Not shown above</h3>
+    <p class="sub">These entities are published to Home Assistant but this panel has no card for them, which means <code>ENTITY_SECTION</code> in <code>devices.js</code> is missing an entry. Please report it.</p>
+    <table class="stbl"><tbody>${unrouted
+      .map(
+        e => `<tr><td>${esc(e.name)}</td><td>${esc(e.component)}</td><td>${esc(e.key)}</td></tr>`,
+      )
+      .join('')}</tbody></table></div>`
+      : ''
   }
 
   <div class="card"><details class="adv" data-toggle="dev-sec" data-id="${esc(d.id)}" data-sec="diag" ${secOpen(d.id, 'diag', false) ? 'open' : ''}><summary>Diagnostics &amp; raw payloads</summary>
@@ -1042,11 +1182,6 @@ function renderPanelBody(d) {
       <div class="col"><b>Last MQTT property.post</b><pre>${esc(JSON.stringify(d.diag.last_property || { note: 'none yet' }, null, 2))}</pre></div>
     </div>
     <b>MQTT connection</b><pre>${esc(JSON.stringify(d.diag.last_connect || { note: 'no MQTT connect seen — device is on HTTP heartbeat' }, null, 2))}</pre>
-  </details></div>
-
-  <div class="card"><details class="adv" data-toggle="dev-sec" data-id="${esc(d.id)}" data-sec="danger" ${secOpen(d.id, 'danger', false) ? 'open' : ''}><summary>Remove device</summary>
-    <p class="sub">Permanently delete this device from the registry and remove all its Home Assistant entities. Events and media are kept.</p>
-    <button class="act danger" data-action="delete-device" data-id="${esc(d.id)}" data-name="${esc((d.type || '').toUpperCase() + ' ' + (d.serial_number || d.id))}">Delete device</button>
   </details></div>
 
   <div class="card"><details class="adv" data-toggle="dev-sec" data-id="${esc(d.id)}" data-sec="raw" ${secOpen(d.id, 'raw', false) ? 'open' : ''}><summary>Advanced: send raw command</summary>
@@ -1058,7 +1193,24 @@ function renderPanelBody(d) {
       x =>
         `<button class="act mini-ex" data-action="load-raw-example" data-body="${esc(JSON.stringify(x.body))}">${esc(x.label)}</button>`,
     ).join('')}</div>
+  </details></div>
+
+  <div class="card"><details class="adv" data-toggle="dev-sec" data-id="${esc(d.id)}" data-sec="danger" ${secOpen(d.id, 'danger', false) ? 'open' : ''}><summary>Remove device</summary>
+    <p class="sub">Permanently delete this device from the registry and remove all its Home Assistant entities. Events and media are kept.</p>
+    <button class="act danger" data-action="delete-device" data-id="${esc(d.id)}" data-name="${esc((d.type || '').toUpperCase() + ' ' + (d.serial_number || d.id))}">Delete device</button>
   </details></div>`;
+
+  const live = d.streams && d.streams.rtsp ? renderSection('live', d) : '';
+  return `${alertsHtml(d)}
+  ${
+    !d.actions.length && !controls.length && !sensors.length
+      ? `<div class="card">
+    <p class="sub" style="margin:0">This device type (<code>${esc(d.type.toUpperCase())}</code>) isn\'t recognized, so no Home Assistant entities are defined for it. It still connects, appears here, and its traffic is logged — you can send raw commands on the <b>Advanced</b> page.</p></div>`
+      : ''
+  }
+  ${tiles(ents)}
+  <div class="twocol">${cameraCard(d, live)}${actionsCard({ ...d, rareOpen: secOpen(d.id, 'rare', false) })}</div>
+  ${todayCard(d)}`;
 }
 
 //: Worked examples for the raw-command box. They were a `placeholder` before,
@@ -1120,7 +1272,7 @@ onChange('show-all-entities', el => {
   const id = Number(el.dataset.id);
   if (el.checked) SHOW_ALL.add(id);
   else SHOW_ALL.delete(id);
-  paintPanelBody(id, true);
+  paintPanelBody(id);
 });
 
 // Settings the AI card owns. They are ordinary entities — the card just gives
@@ -1166,12 +1318,19 @@ async function flushDetail() {
   await Promise.all(ids.map(refreshDevice));
 }
 async function refreshDevice(id) {
-  const panel = devPanel(id);
-  if (!panel || !panel.open) return; // a collapsed panel costs nothing
   const d = await fetchDeviceDetail(id);
   if (d.error) return;
+  DETAIL_AT.set(id, Date.now());
   DEV_DETAIL.set(id, d);
-  paintPanelBody(id);
+  const box = document.getElementById('devPanels');
+  if (box && box.querySelector('.devlist')) paintList(box);
+  if (devPanel(id)) showDevice();
+}
+//: When each detail was read, so opening a device does not show it as it was
+//: when somebody last looked, nor ask again on every repaint.
+const DETAIL_AT = new Map();
+function scheduleDetailIfOld(id) {
+  if (Date.now() - (DETAIL_AT.get(id) || 0) > 10000 && !DIRTY.has(id)) scheduleDetail(id);
 }
 
 export {

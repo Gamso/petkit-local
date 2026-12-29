@@ -96,7 +96,7 @@ async function loadSetup() {
       <label class="ctrl"><span>Traffic capture<br><span class="mut" style="font-size:11px">record HTTP + MQTT to JSONL (see Capture tab)</span></span>${sw('capture', s.capture)}</label>
     </div>
     <div style="margin-top:14px"><label class="mut">Upstream server${help(
-      'Where to reach PetKit’s real cloud — for proxy mode, and for fetching firmware on the Patchers tab. The default suits most people.',
+      'Where to reach PetKit’s real cloud — for proxy mode, and for fetching firmware on the Maintenance page. The default suits most people.',
     )}</label>
       <span class="cn" style="display:flex;gap:6px;margin-top:4px;flex-wrap:wrap">
         <select id="proxyUpSel" ${w ? '' : 'disabled'} data-change="save-upstream">
@@ -139,7 +139,7 @@ async function loadSetup() {
     <p class="sub">Bound at startup — set these in the <b>Configuration</b> tab, then restart.</p>
     <table><tbody>
       <tr><td>Version</td><td><code>${esc(i.version || '?')}</code></td><td class="mut">The code actually running. If an update did not take effect this still shows the old number, which is the quickest way to tell a stale build from a real bug.</td></tr>
-      <tr><td>API URL (apiServers)</td><td><code>${esc(i.api_url)}</code></td><td class="mut">The URL a device calls. Most models take it over Bluetooth from the Provision tab; the oldest, which have no Bluetooth setup, need a DNS redirect.</td></tr>
+      <tr><td>API URL (apiServers)</td><td><code>${esc(i.api_url)}</code></td><td class="mut">The URL a device calls. Most models take it over Bluetooth from <b>Add a device</b>; the oldest, which have no Bluetooth setup, need a DNS redirect.</td></tr>
       <tr><td>MQTT host</td><td><span class="badge ok">automatic</span></td><td class="mut">No global setting — every device is handed our own broker (derived from the API URL host), except the T3/T4/D4, which are kept on HTTP (<code>esp32_http_only</code>). A patched <code>ctrl</code> connects over MQTT; an unpatched one simply heartbeats over HTTP (it does not crash). Commands fall back to the HTTP heartbeat when there\'s no live MQTT session.</td></tr>
       <tr><td>MQTT broker port</td><td><code>${esc(i.mqtt_port)}</code>${i.mqtt_tls ? ` · TLS <code>${esc(i.mqtt_tls_port)}</code>` : ''}</td><td class="mut">TLS cert ${i.cert_exists ? '<span class="badge ok">present</span>' : '<span class="badge bad">missing</span>'}${help('The self-signed certificate the broker presents. "missing" means the file named by cert_path is not there, and a device that expects TLS will not connect.')}</td></tr>
       <tr><td>MQTT auth</td><td>${i.strict_auth ? '<span class="badge warn">strict HMAC</span>' : '<span class="badge">accept-all</span>'}</td><td class="mut">Accept-all is fine for a trusted LAN; strict enforces the Aliyun HMAC-SHA256 sign.</td></tr>

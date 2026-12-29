@@ -58,7 +58,7 @@ dispense quantities as unverified on this model. Disabling `mqtt_tls` caused a
 signup loop after one restart, so leave it enabled.
 
 Payload capture and proxy mode are **not** options here. Both are things you turn on
-while watching a device, so they live in the panel's **Setup → Settings**, take
+while watching a device, so they live in the panel's **Settings** page, take
 effect immediately, and persist to `/data/settings_overrides.json`.
 
 ## Ports
@@ -95,7 +95,7 @@ Web Bluetooth provisioning needs a secure context. This app deliberately does
 not manufacture one for you with a second, self-signed HTTPS port — that would
 publish the whole API to the LAN again. Provisioning needs Home Assistant served
 over HTTPS with a certificate your browser trusts. A localhost proxy on the
-computer with Bluetooth also counts as a secure context. The Provision tab
+computer with Bluetooth also counts as a secure context. **Add a device**
 explains this when Home Assistant is served over plain HTTP.
 
 Port 9000 likewise accepts uploads without authentication — it stands in for
@@ -144,7 +144,7 @@ name under that domain, and the device tries to log in to PetKit's real
 broker instead. This applies whether the device was redirected by DNS or
 provisioned over Bluetooth.
 
-**To put them on MQTT instead, patch the firmware** (Patchers tab — see
+**To put them on MQTT instead, patch the firmware** (Maintenance → Patches — see
 *Patching a T3, T4 or D4 firmware* above). A patched device trusts a
 certificate this app holds, so it no longer needs the refuse trick: every
 patched device is handed the key `petkit-local-mqtt`, and you point that one
@@ -162,18 +162,18 @@ unpatched device needs and is the right default.
 **Linux models** (T5/T6/T7/D4H/D4SH/W7H) enforce HTTPS, so a DNS override alone
 will not do; use BLE provisioning, which sidesteps HTTPS entirely. They also
 compile the cloud's CA into `ctrl` and so will not trust any other MQTT broker
-until it is patched — the panel's **Patchers** tab does that.
+until it is patched — the panel's **Maintenance → Patches** page does that.
 
 Those models are not all the same CPU: W7H is ARM, the rest are Ingenic MIPS.
 The patchers that only move files — CA Certificate and Local Camera Streaming —
 work on either. MQTT TLS Bypass and Local Storage rewrite machine code, and
 Persistent SSH installs a prebuilt binary, so those three are MIPS-only for now
-and the tab says so per patch rather than hiding itself.
+and the page says so per patch rather than hiding itself.
 
 ## Patching a T3, T4 or D4 firmware
 
 These models trust exactly one certificate for MQTT, compiled into their
-firmware, so no broker but PetKit's can serve them. The **Patchers** tab has a
+firmware, so no broker but PetKit's can serve them. **Maintenance → Patches** has a
 card for each one that rebuilds the firmware with that certificate swapped
 for one this app holds the key to — PetKit's own image, otherwise byte for
 byte — and flashes it over the air, the way the device takes any update.
@@ -223,7 +223,7 @@ and adopts what it is served, so an unknown device gets this app's defaults; a
 feeder that fetches an empty schedule stops feeding. **Import first, then
 redirect the device.**
 
-**Setup → Import configuration** takes a JSON file of PetKit's own replies to
+**Settings → Import configuration** takes a JSON file of PetKit's own replies to
 each device, keyed by the endpoint that produced them, with or without their
 `{"result": ...}` wrapper — what a capture of the device talking to PetKit
 holds:
@@ -301,7 +301,7 @@ sound — and carry the viewer's microphone back to the device's speaker.
    Assistant host and that port to browsers. From then on it also asks a
    public STUN server (`stun.cloudflare.com`) for its public address — the one
    thing in this feature that leaves your network.
-2. **Apply Two-Way Talk** on the *Patchers* tab for a device you want to talk
+2. **Apply Two-Way Talk** under *Maintenance → Patches* for a device you want to talk
    through. Its stream then gets a microphone track: go2rtc hands the audio to
    an `ffmpeg` in this container, which sends it to the device.
 3. **A player.** The panel's own **Talk** button on a camera's page needs
@@ -371,8 +371,8 @@ credentials are, to anyone who can open the panel.
 
 A camera that recognises pets on its own asks for the pets to look for, with
 a reference photo of each, at boot and about once an hour. With proxy mode
-off it is given the pets on the **Pets** tab. With proxy mode on, **Setup →
-Settings → Pets for recognition** chooses:
+off it is given the pets on the **Pets** tab. With proxy mode on, **Settings →
+Pets for recognition** chooses:
 
 - **PetKit** (the default): the pets and photos in PetKit's app, relayed from
   the cloud. The photos are served from this app, shrunk to the 224×224 the
@@ -427,7 +427,7 @@ last 7 weighed visits, in grams, suitable for a long-term graph.
 
 ## Provisioning over Bluetooth
 
-The **Provision** tab hands a device its Wi-Fi credentials, a custom `apiServers`
+**Devices → Add a device** hands a device its Wi-Fi credentials, a custom `apiServers`
 URL and a timezone — which is the only way a device ever gets one, so a box
 provisioned without it stamps UTC onto its video until it is re-provisioned.
 
@@ -456,7 +456,7 @@ python3 ble_provision.py --ssid MyWifi --server http://192.168.1.10/6/
 
 Put the device in pairing mode first. The first run lists what it finds and
 changes nothing; the second asks for the Wi-Fi password and sets the device up.
-`--server` is the **apiServers URL** shown on the Provision tab, with an address
+`--server` is the **apiServers URL** shown under **Add a device**, with an address
 the device can reach. The clock offset is this computer's unless `--tz` says
 otherwise. On Windows, add `--zone Europe/Paris` (yours) to name the time zone too.
 
@@ -477,7 +477,7 @@ until you choose one.
 
 ### Setting it up
 
-1. **Set a password** in the panel, **Setup → Phone app access** (at least 8
+1. **Set a password** in the panel, **Settings → Phone app access** (at least 8
    characters). The panel is the only place to set it, and the way back in if
    it is forgotten: setting it again there never asks for the old one.
 2. **Map port 8097.** Under Home Assistant, in the app's **Network** settings,
@@ -687,8 +687,8 @@ file):
 ### Talking through a camera
 
 The app can talk through a camera's speaker the way the panel's **Talk** button
-does, through the same port and the same token: apply **Two-Way Talk** on the
-panel's *Patchers* tab first. The phone's microphone goes to petkit-local, which
+does, through the same port and the same token: apply **Two-Way Talk** under the
+panel's *Maintenance → Patches* first. The phone's microphone goes to petkit-local, which
 transcodes it with `ffmpeg` and sends it to the device on your LAN. The
 device's own sink (TCP 9010) is never exposed by this: the app reaches it only
 through its signed-in session.
@@ -713,7 +713,7 @@ with nothing else to install or run: see [Straight to the
 app](#straight-to-the-app). It can also have them pushed to it, through a
 UnifiedPush distributor of your choice: see [Pushed straight to the
 app](#pushed-straight-to-the-app). Nothing goes through Google or PetKit either
-way. Which kinds are sent is set in the panel, **Setup → Phone app access**,
+way. Which kinds are sent is set in the panel, **Settings → Phone app access**,
 under the signed-in phones, and applies to every phone and every way they
 arrive.
 
@@ -859,11 +859,11 @@ existing command meanings.
 
 ## Getting help
 
-- The **Log** tab shows every request a device makes, and can save it to a file
+- **Maintenance → Logs** shows every request a device makes, and can save it to a file
   to attach to an issue.
-- The **Setup** tab has connection diagnostics and the exact values a device
+- The **Settings** page has connection diagnostics and the exact values a device
   needs.
-- Turning on **Traffic capture** (Setup → Settings) records raw payloads to
+- Turning on **Traffic capture** (Settings) records raw payloads to
   `/data/capture/*.jsonl`. That is the single most useful thing to attach when
   something is wrong for a device model this project has not verified — see the
   supported-device table in the repository README for which those are.

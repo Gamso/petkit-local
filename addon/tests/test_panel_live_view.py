@@ -19,7 +19,7 @@ const node = id => (nodes[id] ??= {
   classList: {add: c => nodes[id].classes.add(c), remove: c => nodes[id].classes.delete(c),
               contains: c => nodes[id].classes.has(c), toggle: noop},
   buffered: {length: 0}, play: () => Promise.resolve(),
-  addEventListener: noop, setAttribute: noop, querySelectorAll: () => [], appendChild: noop,
+  addEventListener: noop, setAttribute: noop, querySelector: () => null, querySelectorAll: () => [], appendChild: noop,
 });
 const listeners = {};
 document.getElementById = node;
