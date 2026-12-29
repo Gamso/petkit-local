@@ -4,6 +4,11 @@
 
 ### New
 
+- **The panel has a search box** (issue #236), on every page: `Ctrl K` or `/`,
+  or the magnifier. It finds a setting, an action or a page by its name, by its
+  device ("feeder volume") or by an everyday word, French included ("son",
+  "lumière"), and shows the value set now. A result opens the page and outlines
+  the control; it never runs the action itself.
 - **A YumShare Dual-Hopper 2 restarts its camera program by itself** (issue
   #220) before it runs out of memory. That program keeps 8 MB of address
   space per connection and serves no video after some 370 of them, until the
