@@ -116,6 +116,7 @@ def load_our_cert(data_dir: str = "/data") -> bytes:
 PATCHER_INFO = {
     "id": "cacert",
     "name": "CA Certificate (Bucket TLS)",
+    "summary": "The device trusts this server when it sends it a recording.",
     "description": (
         "Required for local storage - the cloud binary verifies the bucket "
         "server's TLS certificate against /app/bin/ca.crt (Mozilla CA bundle). "

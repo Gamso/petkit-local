@@ -138,12 +138,13 @@ def stream_urls(device: Device) -> dict[str, str]:
 PATCHER_INFO = {
     "id": "camera",
     "name": "Local Camera Streaming",
+    "summary": "Live view on your own network. PetKit's app loses its own.",
     "description": (
         "Replaces the Agora cloud video streaming client with tserver, a local "
         "HTTP video server built into the firmware. This gives you direct LAN "
         "access to the camera feed without going through PetKit's cloud.\n\n"
         "Once applied, the add-on's bundled go2rtc republishes the feed as RTSP "
-        "and the URL to use appears above - that is the one to give Home "
+        "and the URL to use is on the device's Camera page - the one to give Home "
         "Assistant's Generic Camera, and it is also the Camera Stream URL "
         "sensor.\n\n"
         "The device's own addresses are listed too, for VLC or your own tooling. "

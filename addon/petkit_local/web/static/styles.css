@@ -1537,99 +1537,136 @@ details.adv h4 {
   flex: 1;
   min-width: 140px;
 }
-.log .l {
+/* Live traffic: a line per thing that happened, its raw entries inside it. */
+.traffic {
+  max-height: 65vh;
+  overflow: auto;
+}
+.traffic .l {
   border-bottom: 1px solid var(--line);
 }
-.log .l.exp {
+.traffic button.lh {
+  display: flex;
+  align-items: center;
+  gap: 4px 12px;
+  width: 100%;
+  min-height: 42px;
+  padding: 6px 4px;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
   cursor: pointer;
 }
-.log .lh {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  padding: 4px 6px;
-}
-.log .l.exp:hover .lh {
+.traffic button.lh:hover {
   background: rgba(127, 127, 127, 0.06);
 }
-.log .lsum {
+.traffic .lt {
+  flex: none;
+  color: var(--mut);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.traffic .lk {
+  flex: none;
+  width: 92px;
+  color: var(--mut);
+  font-size: 13px;
+  font-weight: 600;
+}
+.traffic .command .lk {
+  color: var(--link);
+}
+.traffic .problem .lk {
+  color: var(--bad);
+}
+.traffic .ltext {
   flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
-/* Hidden until the row is hovered or opened: the log is a dense list and a
-   button on every line would compete with the summary text, which is the thing
-   being scanned. Kept in the layout (visibility, not display) so rows do not
-   shift under the cursor. Always shown on a touch screen, where there is no
-   hover to reveal it. */
-.log .logcopy {
-  visibility: hidden;
-  padding: 1px 7px;
-  font-size: 11px;
-  background: rgba(127, 127, 127, 0.18);
-  color: var(--fg);
+.traffic .ln {
+  flex: none;
+  color: var(--mut);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
-.log .l:hover .logcopy,
-.log .l.open .logcopy {
-  visibility: visible;
-}
-@media (hover: none) {
-  .log .logcopy {
-    visibility: visible;
-  }
-}
-.log .chev {
+.traffic .chev {
+  flex: none;
+  color: var(--mut);
   transition: transform 0.12s;
 }
-.log .l.open .chev {
+.traffic [aria-expanded='true'] > .chev {
   transform: rotate(90deg);
 }
-.log .ld {
-  display: none;
-  margin: 0 6px 8px;
+.traffic .l.in {
+  margin-left: 16px;
+  border-bottom: 0;
+}
+.traffic .l.in button.lh {
+  min-height: 32px;
+}
+.traffic .lsum {
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+}
+.traffic .ld {
+  padding: 0 4px 12px;
+}
+.traffic .ld pre {
   max-height: 320px;
+  margin: 6px 0;
 }
-.log .l.open .ld {
-  display: block;
+.log-count {
+  margin: 10px 0 0;
+  font-size: 13px;
 }
-body.hidehb .log .l[data-hb='1'] {
-  display: none;
+label.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
 }
-.k {
-  font-size: 10px;
-  font-weight: 600;
-  padding: 1px 6px;
-  border-radius: 6px;
-  color: #fff;
+label.check input,
+.tl-filterbar select {
+  width: auto;
 }
-.k.http {
-  background: #6366f1;
+.capture-switch {
+  margin-bottom: 12px;
 }
-.k.mqtt {
-  background: #0ea5e9;
+/* ==== PATCHES ==== */
+.patch {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
 }
-.k.connect {
-  background: #16a34a;
+.patch-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
 }
-.k.cmd {
-  background: #f59e0b;
+.patch-head .grow {
+  flex: 1 1 240px;
 }
-.k.event {
-  background: #8b5cf6;
+pre.plog {
+  max-height: 200px;
+  margin-top: 8px;
+  overflow: auto;
+  font-size: 11px;
 }
-.k.patcher {
-  background: #e11d48;
-}
-.k.ping {
-  background: #9ca3af;
-}
-/* Proxy mode: a routine substitution vs something the cloud actually tried. */
-.k.redact {
-  background: #a855f7;
-}
-.k.blocked {
-  background: #dc2626;
+@media (max-width: 760px) {
+  .traffic button.lh {
+    flex-wrap: wrap;
+  }
+  .traffic .ltext {
+    order: 1;
+    flex-basis: 100%;
+  }
+  .traffic .ln {
+    margin-left: auto;
+  }
 }
 .empty {
   text-align: center;
@@ -2352,9 +2389,6 @@ table.tl-dbgt td:first-child {
   background: var(--warn);
   color: #fff;
   border-radius: 3px;
-}
-.k.devlog {
-  background: #0d9488;
 }
 
 /* Provisioning form: labels that own their line, and the button row under them. */

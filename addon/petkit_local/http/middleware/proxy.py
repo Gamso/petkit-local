@@ -396,7 +396,7 @@ def _local_socket(request: web.Request) -> tuple[str, int] | None:
 def _note_outcome(request: web.Request, exchange) -> None:
     """Make one proxied call visible, without adding a log line of its own.
 
-    The panel's Log tab already shows every device request with an expandable
+    The panel's Live traffic page already shows every device request with an expandable
     detail; proxy mode belongs IN that detail rather than beside it. Without
     this, a steady-state proxied session looks exactly like an unproxied one —
     the device polls only the heartbeat, PetKit refuses it, nothing is redacted,

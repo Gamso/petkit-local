@@ -2,7 +2,7 @@ import { onAction } from './delegate.js';
 import { onRoute, go } from './route.js';
 import { loadDevices } from './devices.js';
 import { loadDeviceLogs } from './log.js';
-import { loadCapture } from './capture.js';
+import { loadTraffic } from './traffic.js';
 import { loadPatchers } from './patchers.js';
 import { loadSetup } from './setup.js';
 import { loadProvision } from './provision.js';
@@ -16,20 +16,23 @@ const PAGES = {
   pets: loadPets,
   provision: loadProvision,
   patchers: loadPatchers,
-  log: loadDeviceLogs,
-  capture: loadCapture,
+  log: loadTraffic,
+  devlogs: loadDeviceLogs,
   setup: loadSetup,
 };
+// Addresses the panel used to have, for a bookmark to one.
+const MOVED = { capture: 'log' };
 // Five entries in the bar for eight pages: these are reached from another one,
 // whose entry stays lit. The technical pages share one, with a row of their own.
-const UNDER = { provision: 'devices', log: 'patchers', capture: 'patchers' };
+const UNDER = { provision: 'devices', log: 'patchers', devlogs: 'patchers' };
 
 let shown = '';
 onRoute(([first]) => {
-  const page = PAGES[first] ? first : 'devices';
+  const asked = MOVED[first] || first;
+  const page = PAGES[asked] ? asked : 'devices';
   const entry = UNDER[page] || page;
   document.querySelectorAll('#mainNav a, #toolNav a').forEach(a => {
-    const on = a.dataset.tab === entry || a.dataset.tab === page;
+    const on = a.dataset.tab === (a.closest('#mainNav') ? entry : page);
     a.classList.toggle('on', on);
     if (on) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');

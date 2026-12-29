@@ -23,7 +23,7 @@ can contain:
 `proxy_http` and `proxy_mqtt` are the dangerous ones: a capture taken in proxy
 mode is enough for someone else to talk to PetKit's cloud as you.
 
-Anything that offers a capture to a user — the panel's Capture tab, the README's
+Anything that offers a capture to a user — the panel's Live traffic page, the README's
 contributing section — has to say so, because "attach your capture to the issue"
 is otherwise an instruction to publish all of the above.
 """

@@ -314,7 +314,7 @@ BuildKit's own `TARGETARCH` (which is what the 32-bit-ARM glibc base does).
   `method`/`id`/`params` envelope and the firmware has nothing to dispatch on. Use the `entity`
   form, which builds it (`ha/commands.py`).
 - **State parsing** is confirmed against real T4/T5 captures; spellings for other codenames come
-  from pypetkitapi and localkit. Capture mode (panel: Setup -> Settings) collects
+  from pypetkitapi and localkit. Capture mode (panel: Maintenance -> Live traffic) collects
   what is needed to fix one.
 - **Protocol soft spots** (all graded in `events/codes.py`, all visible in the panel's Debug info):
   codes `4`/`13` have no firmware name and are labelled from their work mode; the `key` field the

@@ -790,7 +790,7 @@ async function watchForDevice() {
       plog('device connected: ' + ds[ds.length - 1].name + ' #' + ds[ds.length - 1].id);
     } else if (tries > 60) {
       clearInterval(iv);
-      plog('(still waiting — check Maintenance → Logs for its first HTTP call)');
+      plog('(still waiting — check Maintenance → Live traffic for its first HTTP call)');
     }
   }, 5000);
 }

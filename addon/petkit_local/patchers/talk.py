@@ -41,6 +41,7 @@ from petkit_local.patchers.common import TALK_SINK_NAME, TALK_TCP_PORT
 PATCHER_INFO = {
     "id": "talk",
     "name": "Two-Way Talk (Intercom)",
+    "summary": "Your voice through the device's speaker.",
     "description": (
         "Adds a local audio sink so the panel and the phone app can talk to the "
         "device speaker — "

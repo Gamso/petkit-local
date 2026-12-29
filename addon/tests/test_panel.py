@@ -181,7 +181,7 @@ async def test_live_traffic_can_be_narrowed_to_one_device():
     try:
         html = await (await c.get("/")).text()
         js = _panel_js()
-        assert re.search(r'<select id="logDevice" data-change="log-device">', html)
+        assert re.search(r'<select id="logDevice" data-change="log-device"[^>]*>', html)
         assert "onChange('log-device'" in js
         # The download saves what is on screen, so it has to apply the same filter.
         assert "LOG.rows.filter(e => matchesLogDevice(e)" in js
@@ -1501,14 +1501,6 @@ def _panel_js() -> str:
     """
     js_dir = Path(__file__).resolve().parents[1] / "petkit_local" / "web" / "static" / "js"
     return "\n".join(p.read_text() for p in sorted(js_dir.glob("*.js")))
-
-
-def test_every_hub_kind_the_proxy_publishes_has_a_colour():
-    """web/hub.py's kinds are rendered as `.k.<kind>`; one with no CSS rule is
-    an unstyled grey blob in the Log tab."""
-    css = _static("styles.css")
-    for kind in ("redact", "blocked"):
-        assert re.search(rf"\.k\.{kind}\s*\{{", css), kind
 
 
 def test_proxy_dependent_controls_are_gated_on_proxy_mode():

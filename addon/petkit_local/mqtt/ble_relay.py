@@ -769,7 +769,7 @@ class BLERelay:
                          ", ".join(f"{ble_opcode_label(c)} {d}" for c, d in replies))
             else:
                 log.info("%s ble_response not decodable yet (id=%d) - turn capture on in the "
-                         "panel (Setup -> Settings) to collect frames",
+                         "panel (Maintenance -> Live traffic) to collect frames",
                          ble_dev.ble_type.upper(), ble_dev.petkit_id)
 
         # A 251/252 is the accessory's side of a link-up. It shares its
@@ -932,7 +932,7 @@ class BLERelay:
                 "%s announced %d bytes of drink history and %d arrived before the "
                 "session ended. PetKit's app follows a 212 with a stream setting "
                 "(cmd 80) and acknowledges every batch (67, 69); none of that is "
-                "sent here. A capture of this session (Setup -> Settings) is what "
+                "sent here. A capture of this session (Maintenance -> Live traffic) is what "
                 "would settle it.", name, sync.pending, sync.received)
         elif sync.stored or sync.duplicates or sync.skipped or sync.rejected:
             log.info("%s history session: %d stored, %d already held, %d before the "

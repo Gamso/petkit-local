@@ -1,8 +1,8 @@
 import { BASE } from './core.js';
 import { loadDevices, scheduleRefresh, scheduleDetail } from './devices.js';
-import { pushLog } from './log.js';
 import { loadPatchers } from './patchers.js';
 import { scheduleTimeline } from './timeline.js';
+import { pushLog } from './traffic.js';
 
 // ---------------- WebSocket ----------------
 

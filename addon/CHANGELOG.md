@@ -9,7 +9,7 @@
   space per connection and serves no video after some 370 of them, until the
   feeder restarts. Local Camera Streaming now adds a loop to the feeder's
   startup script: every five minutes it looks at the program's memory, and
-  replaces it past 2.5 GB. **Press Apply again on that patch to get it.** Not
+  replaces it past 2.5 GB. **Press Apply again in that patch's details to get it.** Not
   yet confirmed on a real feeder.
 - **The panel is easier to find your way in** (issue #222). It has five
   sections instead of eight tabs, at the bottom of the screen on a phone:
@@ -28,6 +28,11 @@
   it changed over 30 days, what it did today, and its face photos with one line
   saying whether the devices accepted them. Recognition settings, adding a pet
   and the import from PetKit are below.
+- **Maintenance is shorter to read** (issue #228). A patch is one line, saying what
+  it is for and whether it is active, with its details to unfold. Live traffic
+  shows one line per thing that happened instead of one per request, with filters
+  for problems, commands and media, and can be paused. Recording it to files is
+  on the same page, no longer in Settings.
 
 ## 2.7.0 — 2026-12-29
 

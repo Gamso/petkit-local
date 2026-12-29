@@ -1154,7 +1154,7 @@ function renderPanelBody(d, page) {
       ? `<div class="card"><h3>Debug log collection${help(
           'Lets the device upload its own devRun.log here instead of to PetKit. Needs the cacert patcher, since the upload is HTTPS to our self-signed bucket. The device decides when to send one — a reboot is the usual trigger.',
         )}</h3>
-    <p class="sub">The firmware's own view of what it was doing, in the <a data-action="goto-tab" data-tab="log">Logs</a> page.${
+    <p class="sub">The firmware's own view of what it was doing, in the <a data-action="goto-tab" data-tab="devlogs">Device logs</a> page.${
       d.logInfo.reason
         ? ` <b>Cannot collect right now:</b> ${esc(DEVLOG_REASONS[d.logInfo.reason] || d.logInfo.reason)}.`
         : ''

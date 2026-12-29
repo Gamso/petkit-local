@@ -277,7 +277,7 @@ class EventHub:
         """Count one proxied call by what the upstream actually gave us.
 
         Counted rather than published, because this fires on EVERY proxied
-        request and a live-log entry per call would double the Log tab's volume
+        request and a live-log entry per call would double the Live traffic page's volume
         while saying nothing new — the per-request detail already carries it.
 
         The counters are what makes proxy mode legible: in steady state a
