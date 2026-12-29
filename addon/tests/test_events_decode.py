@@ -125,10 +125,19 @@ def test_opaque_integer_err_stays_out_of_the_label():
 # --- results and modes -----------------------------------------------------
 
 def test_unmapped_result_stays_visible():
-    """Values 5 and 7 occur in the captures and are outside the documented
-    0..4. The old decoder bailed to a generic label, so a maintenance session
-    that ended in result 5 read as a plain "Reset done"."""
-    assert "result 5" in decode.event_label("7", REAL_CONTENT["7"])
+    """Values outside the documented 0..4 keep their number: the old decoder
+    bailed to a generic label and hid them."""
+    assert "result 7" in decode.event_label("7", {**REAL_CONTENT["7"], "result": 7})
+
+
+def test_maintenance_left_normally_is_completed():
+    """Its 5, over both transports; the number is a reset's alone."""
+    for event_type, device_type in (("7", "t5"), ("reset_over", "t4")):
+        assert decode.event_label(event_type, REAL_CONTENT["7"], device_type) == \
+            "Manual reset completed"
+    fields = decode.decode_content("7", REAL_CONTENT["7"], "t5")
+    assert next(f for f in fields if f.key == "result").grade == codes.INFERRED
+    assert "result 5" in decode.event_label("clean_over", {"result": 5}, "t4")
 
 
 @pytest.mark.parametrize("action,expected", [

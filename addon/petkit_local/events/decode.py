@@ -350,16 +350,19 @@ def _event_result(value: Any, event_type: str | None,
                   device_type: str | None) -> tuple[str, str]:
     """`result` read by the event it is on, where that is known to matter.
 
-    Calibration result 1 on a T4 is success, not a cleaning termination, and a
-    deodorizing's 6 is a short one, not a cycle cut off.
+    Calibration result 1 on a T4 is success, not a cleaning termination, a
+    deodorizing's 6 is a short one, not a cycle cut off, and a reset's 5 is
+    maintenance left normally.
     """
     if ((device_type or "").lower() == "t4"
             and str(event_type) == codes.T4_LITTER_CALIBRATION_EVENT):
         return _enum(codes.T4_LITTER_CALIBRATION_RESULTS, value, "result {n}")
     code = codes.lookup(str(event_type or ""), device_type)
-    if (code is not None and code.done_word == "deodorizing"
-            and to_int(value, None) == codes.SPRAY_SHORT_RESULT):
+    ended = (code.done_word if code is not None else "", to_int(value, None))
+    if ended == ("deodorizing", codes.SPRAY_SHORT_RESULT):
         return "completed (short)", codes.INFERRED
+    if ended == ("reset", codes.RESET_LEFT_RESULT):
+        return "completed", codes.INFERRED
     return _result_field(value)
 
 
