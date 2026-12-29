@@ -72,7 +72,7 @@ from petkit_local.web.api.firmware import api_firmware_action, api_firmware_stat
 from petkit_local.web.api.patchers import api_patcher_apply, api_patcher_status
 from petkit_local.web.api.pets import (
     api_pet_detail, api_pet_face_detail, api_pet_face_photo, api_pet_faces,
-    api_pets_import, api_pets_list_create, api_pets_unbound,
+    api_pet_weights, api_pets_import, api_pets_list_create, api_pets_unbound,
 )
 from petkit_local.web.api.schedules import api_deferred_feed, api_save_schedule
 from petkit_local.web.api.settings import api_blocked, api_info, api_retention, api_settings
@@ -320,6 +320,7 @@ def create_panel_app(registry: DeviceRegistry, ble_registry: BLERegistry | None,
     app.router.add_get("/api/pets/{id}", api_pet_detail)
     app.router.add_post("/api/pets/{id}", api_pet_detail)
     app.router.add_delete("/api/pets/{id}", api_pet_detail)
+    app.router.add_get("/api/pets/{id}/weights", api_pet_weights)
     app.router.add_get("/api/pets/{id}/faces", api_pet_faces)
     app.router.add_post("/api/pets/{id}/faces", api_pet_faces)
     app.router.add_delete("/api/pets/{id}/faces/{face_id}", api_pet_face_detail)

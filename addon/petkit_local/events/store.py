@@ -980,16 +980,27 @@ class EventStore:
             limit: At most this many weights.
             since: Only visits strictly after this timestamp, or all of them.
         """
+        return [grams for _, grams in await self.pet_weight_history(
+            pet_id, limit=limit, since=since, scan_rows=_WEIGHT_SCAN_ROWS)]
+
+    async def pet_weight_history(self, pet_id: int, limit: int, since: float | None = None,
+                                 scan_rows: int | None = None) -> list[tuple[float, float]]:
+        """`(timestamp, grams)` of a pet's newest weighed visits, newest first.
+
+        The samples are those of `pet_recent_weights`, which is this without
+        the times. `scan_rows` bounds how many event rows are read to find
+        them; the default leaves room for several per sample.
+        """
         where = [Event.pet_id == pet_id, Event.event_kind == codes.KIND_TOILET,
                  Event.content_json.isnot(None)]
         if since is not None:
             where.append(Event.ts > since)
         async with self._read() as session:
             rows = await session.execute(
-                select(Event.event_type, Event.device_type, Event.content_json)
-                .where(*where).order_by(Event.ts.desc()).limit(_WEIGHT_SCAN_ROWS))
-            weights: list[float] = []
-            for event_type, device_type, content_json in rows:
+                select(Event.ts, Event.event_type, Event.device_type, Event.content_json)
+                .where(*where).order_by(Event.ts.desc()).limit(scan_rows or limit * 8))
+            weights: list[tuple[float, float]] = []
+            for ts, event_type, device_type, content_json in rows:
                 code = codes.lookup(event_type, device_type)
                 if code is None or code.role != codes.ROLE_VISIT_SUMMARY:
                     continue
@@ -999,7 +1010,7 @@ class EventStore:
                     continue
                 weight = visit_weight_grams(content)
                 if weight is not None:
-                    weights.append(weight)
+                    weights.append((ts, weight))
                 if len(weights) >= limit:
                     break
         return weights

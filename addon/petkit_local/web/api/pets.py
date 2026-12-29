@@ -15,6 +15,7 @@ import asyncio
 import json
 import logging
 import os
+import time
 from typing import Any
 
 import aiohttp
@@ -42,6 +43,12 @@ _FACE_REFUSALS = {
     FACE_SMALL: f"too small: at least {MIN_FACE_SIDE} px on the short side",
     FACE_LIMIT: f"at most {MAX_FACES_PER_PET} photos per pet",
 }
+
+
+#: The span of the weight chart, and the most visits it is drawn from: 30 days of
+#: a cat that goes 16 times a day.
+_WEIGHT_CHART_DAYS = 30
+_WEIGHT_CHART_VISITS = 500
 
 
 async def api_pets_list_create(request: web.Request) -> web.Response:
@@ -178,6 +185,24 @@ async def api_pet_detail(request: web.Request) -> web.Response:
     if ha_publisher is not None:
         await ha_publisher.publish_pet_discovery(pet)
     return web.json_response({"pet": pet, "bound_events": bound})
+
+
+async def api_pet_weights(request: web.Request) -> web.Response:
+    """What a pet weighed on its litter-box visits of the last 30 days.
+
+    GET answers `{"weights": [[timestamp, grams], ...]}`, oldest first; empty
+    for a pet no box has weighed.
+    """
+    store = request.app.get(EVENT_STORE)
+    if store is None:
+        return web.json_response({"error": "event store not available"}, status=400)
+    pets = await _pets_by_id(request)
+    pid = _path_id(request)
+    if pid not in pets:
+        return web.json_response({"error": "not found"}, status=404)
+    history = await store.pet_weight_history(
+        pid, limit=_WEIGHT_CHART_VISITS, since=time.time() - _WEIGHT_CHART_DAYS * 86400)
+    return web.json_response({"weights": [[ts, grams] for ts, grams in reversed(history)]})
 
 
 async def api_pet_faces(request: web.Request) -> web.Response:
