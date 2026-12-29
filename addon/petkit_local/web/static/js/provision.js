@@ -1,4 +1,4 @@
-import { api, esc, toast } from './core.js';
+import { api, copyText, esc, toast } from './core.js';
 import { onAction } from './delegate.js';
 
 // ---------------- BLE provisioning (Web Bluetooth) ----------------
@@ -83,6 +83,68 @@ function tzOptions(selected) {
   return html;
 }
 
+// 'command' or 'browser': whichever can work from this page, until one is chosen.
+let WAY = '';
+onAction('prov-way', el => {
+  WAY = el.dataset.k;
+  loadProvision();
+});
+
+// A network name can hold anything. Escaped for a Linux or macOS shell; one with
+// none of these characters reads the same on Windows.
+const quoted = text => '"' + text.replace(/["\\$`]/g, '\\$&') + '"';
+
+/** What to run beside the device: the same settings the browser would send. */
+function provisionCommand({ ssid, server, tz, zone }) {
+  const run = [
+    'python3 ble_provision.py',
+    '--ssid ' + quoted(ssid || 'MyWifi'),
+    '--server ' + quoted(server || 'http://192.168.1.10/6/'),
+    tz ? '--tz=' + tz : '',
+    zone ? '--zone ' + zone : '',
+  ];
+  return 'pip install bleak\n' + run.filter(Boolean).join(' ');
+}
+function shownCommand() {
+  const value = id => document.getElementById(id).value.trim();
+  return provisionCommand({
+    ssid: value('p-ssid'),
+    server: value('p-server'),
+    tz: value('p-tz'),
+    zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  });
+}
+onAction('copy-prov-command', () => copyText(shownCommand()));
+
+// Everything that depends on the way chosen and on what is typed.
+function paintWay(hasBt, secure) {
+  const browser = WAY === 'browser';
+  const show = (id, on) => {
+    document.getElementById(id).style.display = on ? '' : 'none';
+  };
+  for (const b of document.querySelectorAll('.way')) {
+    const on = b.dataset.k === WAY;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+  }
+  const can = document.getElementById('provBrowser');
+  can.className = hasBt && secure ? 'way-ok' : 'way-no';
+  can.textContent =
+    hasBt && secure
+      ? 'Works from here'
+      : secure
+        ? 'Not in this browser: it has no Web Bluetooth'
+        : 'Not from here: this page is not secure (plain HTTP)';
+  show('provPass', browser);
+  show('provForm', browser);
+  show('provCommand', !browser);
+  document.getElementById('provStep').textContent = browser
+    ? 'Put the device in pairing mode, then provision it'
+    : 'Put the device in pairing mode, then run this';
+  document.getElementById('provCmd').textContent = shownCommand();
+  paintProvisionWarnings(hasBt, secure);
+}
+
 async function loadProvision() {
   PROV_INFO = await api('info');
   const srv = document.getElementById('p-server');
@@ -90,7 +152,6 @@ async function loadProvision() {
   const tz = document.getElementById('p-tz');
   // Only fill it once, so re-opening the tab does not discard a chosen value.
   if (tz && !tz.options.length) tz.innerHTML = tzOptions(-new Date().getTimezoneOffset() / 60);
-  const w = document.getElementById('provWarn');
   const btn = document.getElementById('p-btn');
   const hasBt = !!(navigator.bluetooth && navigator.bluetooth.requestDevice);
   const secure = window.isSecureContext;
@@ -102,22 +163,22 @@ async function loadProvision() {
   // certificate purely to obtain that secure context. That published the whole
   // unauthenticated API to the LAN, so it is gone: the secure context now has
   // to come from a certificate the operator actually controls.
+  const blocked = !hasBt || !secure;
+  if (!WAY) WAY = blocked ? 'command' : 'browser';
   if (srv && !srv._provWarnBound) {
     srv._provWarnBound = true;
-    srv.addEventListener('input', () => paintProvisionWarnings(hasBt, secure));
+    for (const id of ['p-server', 'p-ssid', 'p-tz'])
+      document.getElementById(id).addEventListener('input', () => paintWay(hasBt, secure));
   }
-  paintProvisionWarnings(hasBt, secure);
+  paintWay(hasBt, secure);
 
-  // Switch the form off, rather than leaving it fully lit and letting the
-  // failure arrive on submit. Real `disabled` attributes, so the state reaches
-  // keyboard and screen-reader users too and is not only a CSS dimming.
-  const blocked = !hasBt || !secure;
+  // Switch the browser's own step off, rather than leaving it fully lit and
+  // letting the failure arrive on submit. Real `disabled` attributes, so the
+  // state reaches keyboard and screen-reader users too. The other fields stay
+  // open: the command is made from them.
   const form = document.getElementById('provForm');
   if (form) form.classList.toggle('blocked', blocked);
-  for (const id of ['p-ssid', 'p-pass', 'p-server', 'p-tz']) {
-    const field = document.getElementById(id);
-    if (field) field.disabled = blocked;
-  }
+  document.getElementById('p-pass').disabled = blocked;
   btn.disabled = blocked;
   // The reason lives in a warning card that can be scrolled off, so put it on
   // the control itself too — a disabled button with no explanation reads as a
@@ -187,7 +248,8 @@ function paintProvisionWarnings(hasBt, secure) {
   const srv = document.getElementById('p-server');
   const w = document.getElementById('provWarn');
   if (!srv || !w) return;
-  const { card } = provisionWarning(hasBt, secure);
+  // Why the browser cannot do it matters only to someone who chose it.
+  const card = WAY === 'command' ? '' : provisionWarning(hasBt, secure).card;
   const full = [card, ...provisionUrlWarning(srv.value || '')].filter(Boolean).join('<br>');
   w.innerHTML = full;
   w.style.display = full ? 'block' : 'none';
@@ -801,6 +863,7 @@ export {
   loadProvision,
   provisionPetkit,
   provisionBlufi,
+  provisionCommand,
   provisionWarning,
   provisionUrlWarning,
   blufiExplain,

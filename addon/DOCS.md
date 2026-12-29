@@ -121,7 +121,7 @@ your DNS server's query log, or redirect every PetKit domain. The device dials
 Redirecting a name redirects it for this app too, so **proxy mode then
 reaches itself instead of the cloud**. It notices and stops forwarding rather
 than serving you its own reply labelled as PetKit's. To use proxy mode on such a
-network, set *DNS for upstream lookups* in Setup to a resolver that still answers
+network, set *DNS for upstream lookups* (Settings → PetKit cloud) to a resolver that still answers
 truthfully — that setting is used for finding the upstream server and nothing
 else.
 
@@ -183,7 +183,7 @@ byte — and flashes it over the air, the way the device takes any update.
    needs the signing secret PetKit knows for this device: one it learned
    through proxy mode, or one imported with `dev_signup`. A device whose
    secret was issued here is refused (`704`). If your DNS points PetKit's
-   names at this app, set *DNS for upstream lookups* in Setup first.
+   names at this app, set *DNS for upstream lookups* (Settings → PetKit cloud) first.
 2. **Flash patched.** The device is told on its next heartbeat, or takes it
    the next time it boots. Keep it powered until the card's log says done.
 3. **Roll back to stock** flashes PetKit's image back the same way. A patched
@@ -444,7 +444,9 @@ Bluetooth at all.
 ### Without a browser
 
 A command does the same from any computer with Bluetooth near the device, over a
-plain-HTTP panel or on a server with no screen. It needs Python 3.10 or newer and one file,
+plain-HTTP panel or on a server with no screen. **Add a device** writes it for you
+under *With one command*. It needs Python 3.10 or newer and one file, which that page
+downloads,
 [`ble_provision.py`](https://github.com/Gamso/petkit-local/blob/main/addon/petkit_local/ble_provision.py),
 copied to that computer:
 

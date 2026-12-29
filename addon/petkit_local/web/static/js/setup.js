@@ -2,6 +2,7 @@ import { loadAppAccess } from './appaccess.js';
 import { api, esc, relTime, toast } from './core.js';
 import { onAction, onChange } from './delegate.js';
 import { help } from './help.js';
+import { parts } from './route.js';
 
 // ---------------- Setup ----------------
 // Categories with BOTH a size and an age cap, in display order. This is the
@@ -60,16 +61,44 @@ async function saveRetention() {
 // status stay hidden until proxy mode is on; they say nothing otherwise.
 const CUSTOM_UPSTREAM = '__custom__';
 
+// The page is one section at a time, named by the address (`#setup/phone`),
+// beside the list of all of them: `[key, title, what the list says under it]`.
+const SECTIONS = [
+  ['cloud', 'PetKit cloud', i => ((i.settings || {}).proxy_mode ? 'Proxy mode is on' : 'Not used')],
+  ['phone', 'Phone app access', () => 'Password, signed-in phones'],
+  ['recordings', 'Recordings', () => 'How long they are kept'],
+  ['import', 'Import configuration', () => 'What PetKit holds for a device'],
+  ['server', 'Server', i => 'Version ' + (i.version || '?')],
+];
+const sectionList = (i, shown) =>
+  `<nav class="set-nav" aria-label="Settings">${SECTIONS.map(
+    ([k, title, sub]) =>
+      `<a href="#setup/${k}" ${k === shown ? 'class="on" aria-current="page"' : ''}><b>${title}</b><span class="mut">${esc(sub(i))}</span></a>`,
+  ).join('')}</nav>`;
+
 async function loadSetup() {
   const i = await api('info');
-  // No `api('devices')` here: this tab used to repeat the Devices tab's own
-  // table verbatim from the same array. `api('info')` already carries the
-  // device count, which is the only thing Setup actually needs to say.
-  const ret = await api('retention');
-  const v = document.getElementById('setupView');
+  // Read after the wait: the section shown is the last one asked for.
+  const asked = parts()[1];
+  const shown = SECTIONS.some(([k]) => k === asked) ? asked : 'cloud';
+  const draw = {
+    cloud: () => cloudSection(i),
+    phone: () => '<div class="card" id="appAccessView">…</div>',
+    recordings: async () => recordingsSection((await api('retention')).retention || {}),
+    import: importSection,
+    server: () => serverSection(i),
+  };
+  const html = await draw[shown]();
+  if (parts()[1] !== asked) return; // left while it was loading
+  document.getElementById('setupView').innerHTML =
+    `<div class="set-page">${sectionList(i, shown)}<div class="set-body">${html}</div></div>`;
+  if (shown === 'cloud' && i.settings && i.settings.proxy_mode) loadBlocked(i.redactions || {});
+  if (shown === 'phone') loadAppAccess();
+}
+
+function cloudSection(i) {
   const s = i.settings || {};
   const w = i.settings_writable;
-  const rd = ret.retention || {};
   const on = s.proxy_mode;
   const sw = (key, val, enabled) =>
     `<span class="sw"><input type="checkbox" id="setting-${esc(key)}" ${val ? 'checked' : ''} ${w && enabled !== false ? '' : 'disabled'} data-change="save-setting" data-key="${esc(key)}"><span class="sl"></span></span>`;
@@ -87,13 +116,10 @@ async function loadSetup() {
   const current = s.proxy_upstream || fallback;
   const sel = presets.some(u => u.key === current) ? current : CUSTOM_UPSTREAM;
 
-  v.innerHTML = `
-  <div class="card"><h3>Settings${help(
-    'Proxy mode lives here and nowhere else — it is not a configuration option. It applies immediately and survives a restart. Recording traffic to files is under Maintenance → Live traffic.',
-  )}${w ? '' : ' <span class="badge warn">read-only — running outside Home Assistant</span>'}</h3>
-    <div class="ctrls">
-      <label class="ctrl"><span>Proxy mode<br><span class="mut" style="font-size:11px">forward every device request to the real PetKit cloud and answer with its reply</span></span>${sw('proxy_mode', s.proxy_mode)}</label>
-    </div>
+  return `<div class="card"><h3>PetKit cloud${w ? '' : ' <span class="badge warn">read-only — running outside Home Assistant</span>'}</h3>
+    <p class="sub">Your devices talk to this server, and nothing of theirs goes to PetKit unless you ask for it.</p>
+    <label class="ctrl" for="setting-proxy_mode"><span>Proxy mode<br><span class="mut" style="font-size:11px">forward every device request to the real PetKit cloud and answer with its reply. Applies at once and survives a restart</span></span>${sw('proxy_mode', s.proxy_mode)}</label>
+    <details class="adv" ${current !== fallback || s.proxy_dns ? 'open' : ''}><summary>How to reach PetKit</summary>
     <div style="margin-top:14px"><label class="mut">Upstream server${help(
       'Where to reach PetKit’s real cloud — for proxy mode, and for fetching firmware on the Maintenance page. The default suits most people.',
     )}</label>
@@ -117,7 +143,8 @@ async function loadSetup() {
         <input id="proxyDns" value="${esc(s.proxy_dns || '')}" ${w ? '' : 'disabled'} placeholder="empty = system resolver">
         <button class="mini" ${w ? '' : 'disabled'} data-action="save-proxy-dns">Set</button></span>
     </div>
-    <p class="sub" style="margin-top:14px">${on ? 'Removed from the cloud’s replies:' : 'Guards for proxy mode — inactive until it is on.'}</p>
+    </details>
+    <details class="adv" ${on ? 'open' : ''}><summary>${on ? 'Removed from the cloud’s replies, and what stays here' : 'What it blocks and what stays here, once it is on'}</summary>
     <div class="ctrls">
       ${guard('proxy_block_run_cmd', 'proxy_block_run_cmd' in s ? s.proxy_block_run_cmd : true, 'Block run_cmd <span class="badge warn">RCE guard</span>', 'strip shell commands the cloud tries to run on the device')}
       ${guard('proxy_block_ota', 'proxy_block_ota' in s ? s.proxy_block_ota : true, 'Block OTA push <span class="badge warn">firmware guard</span>', 'answer the OTA endpoints locally; drop firmware images found elsewhere')}
@@ -128,14 +155,17 @@ async function loadSetup() {
       ${guard('proxy_media_real_oss', !!s.proxy_media_real_oss, 'Media → real OSS', 'let the device upload recordings to PetKit instead of us — nothing lands locally')}
       ${guard('proxy_local_cvr_window', !!s.proxy_local_cvr_window, 'Keep recording locally', 'ignore the cloud’s subscription window and tell the camera its storage is active — a lapsed PetKit plan otherwise stops recording with no error anywhere')}
     </div>
+    </details>
     ${on ? petsSource(s.proxy_pets_source, w) : ''}
     ${on ? upstreamStatus(i.upstream || {}) : ''}
     ${on ? presenceStatus(i.presence || []) : ''}
     ${on ? `<div id="blockedView" style="margin-top:14px"></div>` : ''}
-  </div>
-  <div class="card" id="appAccessView">…</div>
-  <div class="card"><h3>Connection <span class="badge">restart to change</span></h3>
-    <p class="sub">Bound at startup — set these in the <b>Configuration</b> tab, then restart.</p>
+  </div>`;
+}
+
+function serverSection(i) {
+  return `<div class="card"><h3>Server</h3>
+    <p class="sub">Read when it starts: set these in the app's <b>Configuration</b> tab, or on the command line, then restart it.</p>
     <table><tbody>
       <tr><td>Version</td><td><code>${esc(i.version || '?')}</code></td><td class="mut">The code actually running. If an update did not take effect this still shows the old number, which is the quickest way to tell a stale build from a real bug.</td></tr>
       <tr><td>API URL (apiServers)</td><td><code>${esc(i.api_url)}</code></td><td class="mut">The URL a device calls. Most models take it over Bluetooth from <b>Add a device</b>; the oldest, which have no Bluetooth setup, need a DNS redirect.</td></tr>
@@ -150,10 +180,14 @@ async function loadSetup() {
             : '<span class="badge bad">down</span>'
       }</td><td class="mut">Whether entities are reaching Home Assistant right now.${help('This is the connection to HOME ASSISTANT\'s broker, not the one your devices talk to — a device can be perfectly healthy while this is down, and vice versa. "disabled" means publishing was switched off (no ha_mqtt_host, or --no-ha), which is a valid way to run.')}</td></tr>
     </tbody></table>
-  </div>
-  <div class="card"><h3>Media Retention${help(
+  </div>`;
+}
+
+function recordingsSection(rd) {
+  return `<div class="card"><h3>Recordings${help(
     'Over the size cap, the oldest files go first; past the age cap they go regardless of size. The sweep runs about every 10 minutes. Leave a field blank for no cap — 0 also means no cap, not "delete everything".',
   )}</h3>
+    <p class="sub">What is kept, and for how long. The oldest files are deleted first; an empty field means no limit.</p>
     <table><thead><tr><th></th><th>Max size (MB)</th><th>Max age (days)</th></tr></thead><tbody>
       ${Object.keys(RETENTION_LABELS)
         .map(k => {
@@ -167,8 +201,11 @@ async function loadSetup() {
       <tr><td>Blocked attempts${help('How long to keep the record of instructions the real cloud sent that we refused. Rows are tiny and rare, so a long window costs almost nothing and is worth having if you ever need to show what happened.')}</td><td class="mut">—</td><td><input type="number" id="ret_blocked_days" value="${esc((rd.blocked || {}).max_days ?? '')}" min="0" style="width:100px"></td></tr>
     </tbody></table>
     <div style="margin-top:10px"><button class="act" data-action="save-retention">Save retention settings</button></div>
-  </div>
-  <div class="card"><h3>Import configuration${help(
+  </div>`;
+}
+
+function importSection() {
+  return `<div class="card"><h3>Import configuration${help(
     'A JSON file of PetKit’s own replies to each device — dev_signup, dev_device_info, dev_feed_get, dev_schedule_get, dev_multi_config, dev_k3_device_info — as a capture of the device talking to PetKit holds them. The format is in the documentation.',
   )}</h3>
     <p class="sub">Settings, schedules and the Pura Air pairing PetKit holds for a device, so it keeps them here. Import <b>before</b> redirecting the device: a litter box adopts whatever settings it is served at boot, and a feeder that fetches an empty schedule stops feeding.</p>
@@ -176,8 +213,6 @@ async function loadSetup() {
     <button class="act" data-action="import-config">Import</button>
     <div id="importResult" style="margin-top:10px"></div>
   </div>`;
-  if (on) loadBlocked(i.redactions || {});
-  loadAppAccess();
 }
 onAction('import-config', async el => {
   const file = document.getElementById('importFile').files[0];

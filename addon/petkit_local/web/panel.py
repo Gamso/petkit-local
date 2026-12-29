@@ -47,6 +47,7 @@ import aiohttp_jinja2
 import jinja2
 from aiohttp import web
 
+from petkit_local import ble_provision
 from petkit_local.utils.paths import UnsafePathError, safe_join
 
 from petkit_local.web.api.app_access import (
@@ -211,6 +212,7 @@ def create_panel_app(registry: DeviceRegistry, ble_registry: BLERegistry | None,
     app.router.add_get("/asset/{v}/js/{name}", handle_versioned_js)
     app.on_response_prepare.append(_no_heuristic_caching)
     app.router.add_get("/api/info", api_info)
+    app.router.add_get("/api/ble_provision.py", api_provision_script)
 
     # --- devices: list, detail, commands ---
     app.router.add_get("/api/devices", api_devices)
@@ -439,6 +441,17 @@ async def handle_versioned_js(request: web.Request) -> web.StreamResponse:
     if not path.endswith(".js") or not os.path.isfile(path):
         return web.json_response({"error": "not found"}, status=404)
     return web.FileResponse(path)
+
+
+async def api_provision_script(request: web.Request) -> web.FileResponse:
+    """`ble_provision.py`, for the computer with the Bluetooth radio.
+
+    Served from here so that it is the one matching this server, and so that
+    setting a device up needs no access to GitHub.
+    """
+    return web.FileResponse(Path(ble_provision.__file__), headers={
+        "Content-Type": "text/x-python; charset=utf-8",
+        "Content-Disposition": 'attachment; filename="ble_provision.py"'})
 
 
 async def handle_index(request: web.Request) -> web.Response:
