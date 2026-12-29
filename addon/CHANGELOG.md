@@ -27,6 +27,14 @@
   Animals that came by several times in a row share one line, to unfold. The
   video and the details open beside the list, or over it on a phone, with a
   button to download it and one to add the picture to a pet's face photos.
+- **The Timeline's day is drawn over 24 hours** (issue #234): a line per pet,
+  one for the animals nobody recognised and one per device, with a mark where
+  they ate, drank, used the litter box or were served. A mark opens its event.
+  Animals that only walked past a camera, most of a busy day, share one
+  line at the end of the list; the "Pet" filter still lists them.
+- **A Dual-Hopper's meal says how many portions it put out**, per hopper, in the
+  Timeline. One that stopped short reads "Feeding incomplete (result 9)", not
+  "Feeding result 9".
 - **The Pets page starts with the pets** (issue #226): each one's weight and how
   it changed over 30 days, what it did today, and its face photos with one line
   saying whether the devices accepted them. Recognition settings, adding a pet

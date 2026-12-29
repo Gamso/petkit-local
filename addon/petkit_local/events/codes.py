@@ -1893,8 +1893,11 @@ def feed_outcome(content: dict) -> tuple[str, str] | None:
     """A finished feed's outcome as (text, grade), None without a `result`.
 
     `result` read through `FEED_RESULT` with `err_code` considered. A "nothing
-    came out" outcome beside dispensed food is shown as its raw number, graded
-    CONFLICTED, rather than as a skip the amounts disprove.
+    came out" outcome beside dispensed food is not the skip the amounts disprove:
+    it reads "incomplete", with its raw number, still graded CONFLICTED. Both such
+    meals on record put out less than the 2+2 portions planned: 2+1 with `result:
+    10`, and 1+2 with `result: 9, err_code: 0, surplus_standard: 3` (a D4SH,
+    2026-12-29). Why they stopped short is not known.
     """
     result = to_int(content.get("result"), None)
     if result is None:
@@ -1904,7 +1907,7 @@ def feed_outcome(content: dict) -> tuple[str, str] | None:
     if name is None:
         return f"result {result}", UNVERIFIED
     if key in FEED_RESULT_NOTHING_OUT and (feed_dispensed(content) or 0) > 0:
-        return f"result {result}", CONFLICTED
+        return f"incomplete (result {result})", CONFLICTED
     return name, CONFIRMED
 
 

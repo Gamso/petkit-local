@@ -3,6 +3,7 @@ toggle, retention config, media file serving (+ path-traversal safety),
 timeline, and pets."""
 import asyncio
 import io
+import json
 import os
 import tempfile
 from datetime import datetime
@@ -382,6 +383,28 @@ async def test_timeline_returns_sessions_for_today():
             assert len(body["sessions"]) == 1
             assert body["sessions"][0]["event_kind"] == "toilet_visit"
             assert body["sessions"][0]["device_name"]
+        finally:
+            await c.close()
+
+
+async def test_timeline_says_what_a_meal_put_out_and_nothing_on_other_cards():
+    with tempfile.TemporaryDirectory() as tmp:
+        app, _reg, _device, store, *_ = _panel(tmp, "d4sh")
+        now = _midday()
+        await store.upsert_event({
+            "device_id": 1, "device_type": "d4sh", "event_type": "feed_over",
+            "event_kind": "feeding", "ts": now, "related_event": "m1",
+            "content_json": json.dumps({"result": 9, "err_code": 0,
+                                        "real_amount1": 1, "real_amount2": 2})})
+        await store.upsert_event({
+            "device_id": 1, "device_type": "d4sh", "event_type": "eat_over",
+            "event_kind": "feeding", "ts": now + 60, "related_event": "e1"})
+        c = await _client(app)
+        try:
+            eaten, meal = (await (await c.get("/api/timeline")).json())["sessions"]
+            assert meal["served"] == {"total": 3, "hopper1": 1, "hopper2": 2}
+            assert meal["label"] == "Feeding incomplete (result 9)"
+            assert eaten["served"] is None
         finally:
             await c.close()
 
