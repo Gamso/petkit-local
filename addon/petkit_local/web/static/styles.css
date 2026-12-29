@@ -1043,9 +1043,6 @@ a.dev-add,
     width: 100%;
   }
 }
-.petcard {
-  background: var(--card2);
-}
 .pet-head {
   display: flex;
   align-items: center;
@@ -1081,6 +1078,93 @@ a.dev-add,
   flex-wrap: wrap;
 }
 /* The entered and the learned weight, on one wrapping line under the name. */
+.petgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: 0 14px;
+  align-items: start;
+}
+.pet-av {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--card2);
+}
+button.pet-name {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: 18px;
+  font-weight: 650;
+}
+.pet-now {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 14px 0 8px;
+}
+.pet-now .t-v {
+  font-size: 24px;
+}
+.pet-now .mut {
+  font-size: 13px;
+}
+/* One series, in the panel's own accent; the end mark is ringed in the colour
+   of the card so it stays apart from the line under it. */
+.weight-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.weight-chart polyline {
+  fill: none;
+  stroke: var(--link);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.weight-chart circle {
+  fill: var(--link);
+  stroke: var(--card);
+  stroke-width: 2;
+}
+.weight-chart .hits rect {
+  fill: transparent;
+}
+.weight-chart .hits circle {
+  opacity: 0;
+}
+.weight-chart .hits g:hover circle {
+  opacity: 1;
+}
+.weight-scale {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  margin-bottom: 10px;
+}
+.pet-photos {
+  margin-top: 14px;
+}
+button.danger-link {
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.ai-dev h4,
+details.adv h4 {
+  margin: 8px 0;
+}
 .pet-weight {
   display: flex;
   align-items: center;
@@ -1128,6 +1212,10 @@ a.dev-add,
   width: 80px;
 }
 .pet-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
   font-size: 12px;
   margin-top: 10px;
 }

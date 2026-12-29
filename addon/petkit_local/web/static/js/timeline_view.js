@@ -179,6 +179,26 @@ function dayItems(sessions, view) {
 
 const plural = (n, one, many) => `<b>${n}</b> ${n === 1 ? one : many}`;
 
+/** One pet's day in a few words, from its sessions; '' when it did nothing. */
+function petDay(of) {
+  const count = f => of.filter(f).length;
+  const [meals, drinks, visits] = [
+    count(isEating),
+    count(s => s.event_kind === 'drinking'),
+    count(s => s.kind === 'visit'),
+  ];
+  const weighed = of.filter(s => s.kind === 'visit' && s.weight != null);
+  const last = weighed.sort((a, b) => shownAt(b) - shownAt(a))[0];
+  return [
+    meals && 'ate ' + plural(meals, 'time', 'times'),
+    drinks && 'drank ' + plural(drinks, 'time', 'times'),
+    visits && plural(visits, 'litter visit', 'litter visits'),
+    last && `<b>${(last.weight / 1000).toFixed(2)} kg</b>`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 // A day in a few numbers, counted from the very sessions listed below it. Not
 // shown under a kind filter, where the sessions left would count a partial day
 // and call it the day.
@@ -191,24 +211,11 @@ function summaryHtml(sessions) {
   }
   const tiles = [];
   for (const [name, of] of pets) {
-    const count = f => of.filter(f).length;
-    const [meals, drinks, visits] = [
-      count(isEating),
-      count(s => s.event_kind === 'drinking'),
-      count(s => s.kind === 'visit'),
-    ];
-    const weighed = of.filter(s => s.kind === 'visit' && s.weight != null);
-    const last = weighed.sort((a, b) => shownAt(b) - shownAt(a))[0];
-    const bits = [
-      meals && 'ate ' + plural(meals, 'time', 'times'),
-      drinks && 'drank ' + plural(drinks, 'time', 'times'),
-      visits && plural(visits, 'litter visit', 'litter visits'),
-      last && `<b>${(last.weight / 1000).toFixed(2)} kg</b>`,
-    ].filter(Boolean);
-    if (!bits.length) continue;
+    const text = petDay(of);
+    if (!text) continue;
     const photo = of.find(s => s.pet_photo_url);
     tiles.push(
-      `<div class="reading"><div class="t-k">${photo ? avatar(photo) : ''}${esc(name)}</div><div class="tl-sum">${bits.join(' · ')}</div></div>`,
+      `<div class="reading"><div class="t-k">${photo ? avatar(photo) : ''}${esc(name)}</div><div class="tl-sum">${text}</div></div>`,
     );
   }
   const servings = sessions.filter(isServing);
@@ -226,4 +233,4 @@ function summaryHtml(sessions) {
   return tiles.length ? `<div class="readings">${tiles.join('')}</div>` : '';
 }
 
-export { dayItems, summaryHtml, factsHtml, kindTag, avatar, titleHtml, what, shownAt };
+export { dayItems, summaryHtml, petDay, factsHtml, kindTag, avatar, titleHtml, what, shownAt };

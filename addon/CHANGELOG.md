@@ -24,6 +24,10 @@
   Animals that came by several times in a row share one line, to unfold. The
   video and the details open beside the list, or over it on a phone, with a
   button to download it and one to add the picture to a pet's face photos.
+- **The Pets page starts with the pets** (issue #226): each one's weight and how
+  it changed over 30 days, what it did today, and its face photos with one line
+  saying whether the devices accepted them. Recognition settings, adding a pet
+  and the import from PetKit are below.
 
 ## 2.7.0 — 2026-12-29
 

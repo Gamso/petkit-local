@@ -3,6 +3,8 @@ import { onAction, onChange } from './delegate.js';
 import { help } from './help.js';
 import { controlRow } from './entities.js';
 import { AI_ENTITY_KEYS, facesOnDevice, fetchDeviceDetail } from './devices.js';
+import { changeText, daily, weightChart } from './weight_chart.js';
+import { petDay } from './timeline_view.js';
 
 onChange('set-ai', el => setAiEnabled(Number(el.dataset.id), el.checked));
 async function setAiEnabled(id, on) {
@@ -42,22 +44,30 @@ function noteFaceQuality(faceId, quality) {
   if (warnings.length) FACE_WARNINGS.set(Number(faceId), warnings);
 }
 
-// Per assigned device, whether it holds this mugshot: its `discernPic`
-// readback lists it (accepted_by) or it is yet to fetch it (waiting_for).
-function faceDeviceBadges(f, ds) {
-  const name = id => {
-    const d = ds.find(x => x.id === id);
-    return esc(d ? d.name : '#' + id);
-  };
+const deviceName = (ds, id) => {
+  const d = ds.find(x => x.id === id);
+  return d ? d.name : '#' + id;
+};
+const joined = names => [...new Set(names)].join(', ');
+
+// Whether the devices hold this pet's photos (`accepted_by` is a device's own
+// `discernPic` readback, `waiting_for` those yet to fetch one). Said once for
+// all of them: six times "Accepted by" under six photos read as six facts.
+function photosStatus(faces, ds) {
+  const waiting = faces.filter(f => (f.waiting_for || []).length);
+  const by = joined(faces.flatMap(f => (f.accepted_by || []).map(id => deviceName(ds, id))));
+  if (waiting.length) {
+    const who = joined(waiting.flatMap(f => f.waiting_for.map(id => deviceName(ds, id))));
+    return `<span class="badge warn" title="Not in the device's readback yet. A device on MQTT is asked to re-read its mugshots as soon as they change; otherwise it does at boot and about once an hour.">${waiting.length} waiting for ${esc(who)}</span>`;
+  }
+  return by
+    ? `<span class="badge ok" title="The device reports holding them">All ${faces.length} accepted by ${esc(by)}</span>`
+    : '';
+}
+// What sets one photo apart from the others, and nothing when nothing does.
+function photoBadges(f) {
   return [
-    ...(f.accepted_by || []).map(
-      id =>
-        `<span class="badge ok" title="The device reports holding this photo">Accepted by ${name(id)}</span>`,
-    ),
-    ...(f.waiting_for || []).map(
-      id =>
-        `<span class="badge warn" title="Not in the device's readback yet. A device on MQTT is asked to re-read its mugshots as soon as they change; otherwise it does at boot and about once an hour.">Waiting for ${name(id)}</span>`,
-    ),
+    (f.waiting_for || []).length ? '<span class="badge warn">waiting</span>' : '',
     ...(FACE_WARNINGS.get(f.id) || []).map(
       code => `<span class="badge bad">${esc(qualityWords(code))}</span>`,
     ),
@@ -67,13 +77,26 @@ function faceDeviceBadges(f, ds) {
 // ---- the tab ---------------------------------------------------------------
 async function loadPets() {
   const v = document.getElementById('petsView');
-  const [ds, pd, ub, info] = await Promise.all([
+  const [ds, pd, ub, info, day] = await Promise.all([
     api('devices'),
     api('pets'),
     api('pets/unbound').catch(() => ({})),
     api('info').catch(() => ({})),
+    api('timeline?filter=all').catch(() => ({})),
   ]);
   const pets = pd.pets || [];
+  const weights = new Map(
+    await Promise.all(
+      pets.map(async p => [
+        p.id,
+        (await api('pets/' + encodeURIComponent(p.id) + '/weights').catch(() => ({}))).weights ||
+          [],
+      ]),
+    ),
+  );
+  const today = new Map(
+    pets.map(p => [p.id, petDay((day.sessions || []).filter(s => s.pet_id === p.id))]),
+  );
   const unbound = ub.unbound || [];
   const aiDevices = ds.filter(d => d.supports_ai);
   // Full detail per AI device: the summary in /api/devices carries no entities
@@ -102,13 +125,22 @@ async function loadPets() {
   const scaleOnly = ds.filter(d => d.is_litter && !d.supports_ai);
   const showPets = recognising || scaleOnly.length > 0;
 
+  // The pets first: how they are is what this page is opened for. What the
+  // cameras do with their photos is set once, below them.
   v.innerHTML = `
-    ${aiDetails.map(d => deviceAiCard(d, ourFaceIds)).join('')}
-    ${aiDevices.length ? '' : noAiDeviceCard(info.ai_device_names || [])}
+    ${recognising && unbound.length ? unboundCard(unbound, pets) : ''}
     ${aiDevices.length && !recognising ? recognitionOffCard() : ''}
-    ${showPets ? petsSection(pets, ds, [...aiDevices, ...scaleOnly], recognisingIds, info) : ''}
-    ${aiDevices.length ? importPetsCard(aiDevices) : ''}
-    ${recognising && unbound.length ? unboundCard(unbound, pets) : ''}`;
+    ${showPets ? petsSection(pets, ds, [...aiDevices, ...scaleOnly], recognisingIds, info, { weights, today }) : ''}
+    ${aiDevices.length ? '' : noAiDeviceCard(info.ai_device_names || [])}
+    ${
+      aiDetails.length || (showPets && pets.length)
+        ? `<div class="card"><h3>Recognition</h3>
+      ${aiDetails.map(d => deviceAiSection(d, ourFaceIds)).join('')}
+      ${showPets && pets.length ? weightMatchCard(info) : ''}
+      ${aiDevices.length ? importPetsCard(aiDevices) : ''}
+    </div>`
+        : ''
+    }`;
 }
 
 // One button per recognising device. PetKit's account holds the reference
@@ -117,10 +149,10 @@ async function loadPets() {
 // Asked only when pressed — this reaches out to PetKit and downloads
 // photographs, which is not something a page load gets to do.
 function importPetsCard(aiDevices) {
-  return `<div class="card">
-    <h3>Import from PetKit${help(
+  return `<details class="adv"><summary>Import pets from PetKit</summary>
+    <h4>Import from PetKit${help(
       'Asks PetKit which pets this device recognises and downloads their reference photos. Each pet arrives under a new local id with PetKit’s own id bound to it, so events the box already recorded under that id get named too. Nothing is sent until you press the button.',
-    )}</h3>
+    )}</h4>
     <p class="sub">Brings the mugshots across and names the history already recorded under PetKit's pet ids. Imported pets are called <code>PetKit pet &lt;id&gt;</code> — the name is not in the data a device receives, so rename them afterwards.</p>
     ${aiDevices
       .map(
@@ -131,17 +163,19 @@ function importPetsCard(aiDevices) {
     </div>`,
       )
       .join('')}
-  </div>`;
+  </details>`;
 }
 
-function petsSection(pets, ds, petDevices, recognisingIds, info) {
+function petsSection(pets, ds, petDevices, recognisingIds, info, { weights, today }) {
   const learning = info.weight_learning || {};
+  const cards = pets
+    .map(p =>
+      petCard(p, ds, recognisingIds, learning, daily(weights.get(p.id) || []), today.get(p.id)),
+    )
+    .join('');
   return `
-    <div class="card">
-      <div class="row" style="align-items:baseline">
-        <h3 style="flex:1;margin:0">Pets</h3>
-        <span class="mut">${pets.length} pet${pets.length === 1 ? '' : 's'}</span>
-      </div>
+    ${pets.length ? `<div class="petgrid">${cards}</div>` : emptyPets()}
+    <div class="card"><details class="adv" ${pets.length ? '' : 'open'}><summary>Add a pet</summary>
       <p class="sub" style="margin-top:8px">
         Give each cat up to ${MAX_FACES} mugshots. The device downloads them and matches
         against them itself — more angles, better recognition. A litter box with no camera
@@ -154,9 +188,7 @@ function petsSection(pets, ds, petDevices, recognisingIds, info) {
           .join('')}</select>
         <button class="act" data-action="add-pet">Add pet</button>
       </div>
-    </div>
-    ${pets.length ? pets.map(p => petCard(p, ds, recognisingIds, learning)).join('') : emptyPets()}
-    ${pets.length ? weightMatchCard(info) : ''}`;
+    </details></div>`;
 }
 
 // ---- weights ---------------------------------------------------------------
@@ -181,7 +213,7 @@ function petWeightRow(p, learning) {
         : `learning: ${esc(kg(p.learned_weight_g))} after ${esc(samples)} of ${esc(need)} visits · not used yet`
       : 'nothing learned yet';
   return `<div class="pet-weight">
-    <span class="mut">Weight${help(
+    <span class="mut">To tell pets apart${help(
       'A litter-box visit that names no pet goes to the pet whose weight is nearest. Enter a weight once; after that the weight is learned from the visits credited to the pet (the median of the most recent ones), so it follows a cat that gains or loses weight. The weight you entered is kept and is used again after a reset. Changing it also resets what was learned.',
     )}</span>
     <span class="pet-weight-val" data-action="edit-pet-weight" data-id="${esc(p.id)}"
@@ -192,7 +224,7 @@ function petWeightRow(p, learning) {
     <span class="mut">${learned}</span>
     ${
       samples
-        ? `<button class="mini" data-action="reset-learned-weight" data-id="${esc(p.id)}"
+        ? `<button class="act" data-action="reset-learned-weight" data-id="${esc(p.id)}"
                    title="Forget the learned weight and go back to the entered one">Reset learned</button>`
         : ''
     }
@@ -210,10 +242,10 @@ function weightMatchCard(info) {
         value="${esc(s[key])}" ${info.settings_writable ? '' : 'disabled'}
         data-change="save-weight-match" data-key="${esc(key)}" aria-label="${esc(key)}">${unit}</span>`;
   };
-  return `<div class="card">
-    <h3>Weight matching${help(
+  return `<details class="adv"><summary>Telling two pets apart by weight</summary>
+    <h4>Weight matching${help(
       'How a litter-box visit that names no pet is matched to one. Only the visit summary is used. A visit nobody can be credited with stays unnamed, and teaches no pet a new weight.',
-    )}</h3>
+    )}</h4>
     <div class="ctrls weight-match">
       <label class="ctrl"><span>Tolerance<br><span class="mut">How far a visit may be from a pet's weight, as a share of that weight (never less than 500 g). Raise it if a cat's visits often stay unnamed; lower it if visits by a visiting animal or a kitten are credited to an adult.</span></span>${field(
         'weight_match_tolerance_pct',
@@ -224,12 +256,12 @@ function weightMatchCard(info) {
         'g',
       )}</label>
     </div>
-  </div>`;
+  </details>`;
 }
 
 // Recognition is off everywhere. The pets are still stored — this only hides a
 // section that would be configuring a matcher nobody is running, and the toggle
-// that changes it is the card directly above.
+// that changes it is in the Recognition card below.
 // No registered device can recognise anything, so there is nothing to
 // configure. The product list comes from the server rather than being spelled
 // out here, which is what let the old copy go stale when a fountain joined it.
@@ -247,22 +279,18 @@ function recognitionOffCard() {
     <div class="big">\u{1F634}</div>
     <b>Pet recognition is off</b>
     <p class="sub" style="margin:6px 0 0">Your mugshots are kept, but nothing is matching
-      against them. Turn <b>Recognise pets</b> back on above to manage them.</p>
+      against them. Turn <b>Recognise pets</b> back on below to manage them.</p>
   </div>`;
 }
 
 // The per-device AI settings. They sit here rather than on the device page
 // because they are about the pets: recognition, whether the box listens for
 // yowling, whether it reads urine pH. The device page keeps a pointer.
-function deviceAiCard(d, ourFaceIds) {
+function deviceAiSection(d, ourFaceIds) {
   const ents = (d.entities || []).filter(e => AI_ENTITY_KEYS.includes(e.key));
   const enabled = d.aiInfo ? d.aiInfo.ai_enabled : true;
-  return `<div class="card">
-    <div class="row" style="align-items:baseline">
-      <h3 style="flex:1;margin:0">On-device AI</h3>
-      <span class="mut">${esc(d.name)}</span>
-    </div>
-    <p class="sub" style="margin-top:8px">What this device's camera watches and listens for.</p>
+  return `<section class="ai-dev">
+    <h4>${esc(d.name)}</h4>
     <div class="ctrls">
       <label class="ctrl"><span>Recognise pets</span><span class="sw"><input type="checkbox" ${
         enabled ? 'checked' : ''
@@ -270,19 +298,19 @@ function deviceAiCard(d, ourFaceIds) {
       ${ents.map(e => controlRow(d.id, e)).join('')}
     </div>
     ${facesOnDevice(d, ourFaceIds)}
-  </div>`;
+  </section>`;
 }
 
 function emptyPets() {
   return `<div class="card empty">
     <div class="big">🐈</div>
     <b>No pets yet</b>
-    <p class="sub" style="margin:6px 0 0">Add one above, then give it a few mugshots.
+    <p class="sub" style="margin:6px 0 0">Add one below, then give it a few mugshots.
       Until then the box records visits without saying who made them.</p>
   </div>`;
 }
 
-function petCard(p, ds, recognisingIds, learning) {
+function petCard(p, ds, recognisingIds, learning, points, day) {
   let devIds = [];
   try {
     devIds = JSON.parse(p.device_ids_json || '[]');
@@ -309,14 +337,27 @@ function petCard(p, ds, recognisingIds, learning) {
   const faces = p.faces || [];
   const full = faces.length >= MAX_FACES;
 
+  const now = points.length ? points[points.length - 1].g : p.reference_weight_g;
+  const photo = faces[0]
+    ? `<img class="pet-av hide-on-error" src="${BASE}${esc(faces[0].url)}" alt="">`
+    : '<span class="pet-av">🐾</span>';
+
   return `<div class="card petcard">
     <div class="pet-head">
-      <b class="pet-name" data-action="rename-pet" data-id="${esc(p.id)}"
-         title="Click to rename">${esc(p.name)}</b>
+      ${photo}
+      <button class="pet-name" data-action="rename-pet" data-id="${esc(p.id)}"
+         title="Click to rename">${esc(p.name)}</button>
       <span class="pet-devs">${chips || '<span class="mut">no devices assigned</span>'}</span>
-      <button class="ghost act" data-action="delete-pet" data-id="${esc(p.id)}">Delete</button>
     </div>
+    <div class="pet-now">
+      <div><div class="t-k">Weight</div>
+        <div class="t-v">${now ? esc(kg(now)) : '—'}</div>
+        <div class="mut">${points.length ? esc(changeText(points)) : now ? 'as you entered it' : 'not weighed yet'}</div></div>
+      <div><div class="t-k">Today</div><div class="tl-sum">${day || '<span class="mut">nothing yet</span>'}</div></div>
+    </div>
+    ${weightChart(points)}
     ${petWeightRow(p, learning || {})}
+    <div class="pet-photos"><b>Face photos</b> ${photosStatus(faces, ds)}</div>
     <div class="tiles">
       ${faces
         .map(
@@ -324,7 +365,7 @@ function petCard(p, ds, recognisingIds, learning) {
         <img src="${BASE}${esc(f.url)}" alt="Mugshot ${esc(f.id)}">
         <button class="tile-x" title="Remove this photo"
                 data-action="delete-face" data-id="${esc(p.id)}" data-face="${esc(f.id)}">✕</button>
-      </div><div class="face-devs">${faceDeviceBadges(f, ds)}</div></div>`,
+      </div><div class="face-devs">${photoBadges(f)}</div></div>`,
         )
         .join('')}
       ${
@@ -332,13 +373,14 @@ function petCard(p, ds, recognisingIds, learning) {
           ? ''
           : `<button class="tile tile-add" data-action="crop-open"
                      data-id="${esc(p.id)}" data-name="${esc(p.name)}">
-               <span class="plus">+</span><span>Add mugshot</span>
+               <span class="plus">+</span><span>Add photo</span>
              </button>`
       }
     </div>
     <div class="pet-foot mut">
-      ${faces.length} of ${MAX_FACES} mugshots${full ? ' · full' : ''}
-      · Best: one pet, head facing the camera, close-up, in good light.
+      <span class="grow">${faces.length} of ${MAX_FACES}${full ? ', full' : ''}.
+      Best: one pet, head facing the camera, close-up, in good light.</span>
+      <button class="danger-link" data-action="delete-pet" data-id="${esc(p.id)}">Delete ${esc(p.name)}</button>
     </div>
   </div>`;
 }
