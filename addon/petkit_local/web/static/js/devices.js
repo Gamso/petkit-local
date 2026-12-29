@@ -418,6 +418,7 @@ function accBody(a, page) {
       <div><div class="m-k">Relayed by</div><div class="m-v">${a.parent_name ? esc(a.parent_name) + ' #' + esc(a.link_with) : '—'}</div></div>
       <div><div class="m-k">Model</div><div class="m-v">${esc(a.ble_type.toUpperCase())} #${esc(a.petkit_id)}</div></div>
       <div><div class="m-k">Serial</div><div class="m-v">${esc(a.serial_number || '—')}</div></div>
+      <div><div class="m-k">Firmware</div><div class="m-v">${esc(a.firmware || (a.ble_type === 'ctw3' ? 'read when the phone app syncs its drinks' : '—'))}</div></div>
       <div><div class="m-k">Last heard</div><div class="m-v">${a.reports_via_parent ? 'through its parent' : esc(relTime(a.last_heard))}</div></div>
       <div><div class="m-k">Last reading</div><div class="m-v">${esc(relTime(a.last_seen))}</div></div>
       <div><div class="m-k">Poll interval</div><div class="m-v">${esc(a.poll_every)}s</div></div>

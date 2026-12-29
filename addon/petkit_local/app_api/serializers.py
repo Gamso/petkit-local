@@ -196,10 +196,11 @@ def accessory_summary(a: BLEDevice, parent: Device | None) -> dict[str, Any]:
     """A Bluetooth accessory in the device list, shaped like a device.
 
     It has no network identity of its own (`devices/ble/registry.py`): it is
-    reachable while its parent is, over whichever transport the parent uses,
-    and has no firmware version we know. `last_seen` is its own — when a frame
-    from it last decoded, or for a K3, whose readings ride on its parent's
-    reports rather than arriving as frames, when that report last carried them.
+    reachable while its parent is, over whichever transport the parent uses.
+    Its `firmware` is known once a phone has read it over Bluetooth, which only
+    a CTW3's sync does. `last_seen` is its own — when a frame from it last
+    decoded, or for a K3, whose readings ride on its parent's reports rather
+    than arriving as frames, when that report last carried them.
 
     `model`, `model_name` and `generation` mean what they do for a device: a
     CTW3 the owner named an EverSweet Max 2 in the panel has `model_name`
@@ -215,7 +216,7 @@ def accessory_summary(a: BLEDevice, parent: Device | None) -> dict[str, Any]:
         "online": bool(parent and parent.online),
         "transport": "mqtt" if parent and parent.mqtt_connected else "http",
         "last_seen": _ts(a.last_seen),
-        "firmware": None,
+        "firmware": a.firmware,
         "is_camera": False,
         "talk": talk.UNSUPPORTED,
         "supports_ai": False,
