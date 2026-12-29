@@ -1764,6 +1764,13 @@ CYCLE_CANCELED = "canceled"
 CYCLE_FAILED = "failed"
 CYCLE_UNKNOWN = "unknown"
 
+#: A deodorizing's own `result`: it ran, for half as long. On a T4 (fw 1.652) the
+#: device's own times put 17 of them at 30-31 s and 30 that ended in 0 at 61-62 s,
+#: with no fault named. The box sends the short one as it starts cleaning up after
+#: a visit and a full one when the cleaning is over (one short one, on
+#: 2026-11-30, came last). Inferred: no source names the value.
+SPRAY_SHORT_RESULT = 6
+
 #: `result` of a cleaning, emptying, leveling or deodorizing completion, as the
 #: app API's four outcomes. `decode.RESULT` words the same values for people:
 #: 1 "terminated" is a cycle ended early without a fault, so canceled here, and
@@ -1791,6 +1798,8 @@ def litter_cycle_result(mode: int, result: object, device_type: str | None = Non
         return _RESET_RESULTS.get(value, CYCLE_UNKNOWN)
     if mode == T4_LITTER_CALIBRATION_MODE and (device_type or "").lower() == "t4":
         return CYCLE_COMPLETED if value in T4_LITTER_CALIBRATION_RESULTS else CYCLE_UNKNOWN
+    if mode in LITTER_CYCLE_DONE["deodorizing"] and value == SPRAY_SHORT_RESULT:
+        return CYCLE_COMPLETED
     return _CYCLE_RESULTS.get(value, CYCLE_UNKNOWN)
 
 
@@ -1889,24 +1898,41 @@ def feed_dispensed(content: dict) -> float | None:
     return sum(max(a, 0) for a in amounts) if amounts else None
 
 
-def feed_outcome(content: dict) -> tuple[str, str] | None:
+def _empty_hoppers(state: dict | None) -> str | None:
+    """Which hoppers a feed's own state report calls empty, None for neither."""
+    empty = [n for n in ("1", "2") if to_int((state or {}).get(f"food{n}"), None) == 0]
+    return ("hoppers empty" if len(empty) == 2 else f"hopper {empty[0]} empty") if empty else None
+
+
+def feed_outcome(content: dict, state: dict | None = None) -> tuple[str, str] | None:
     """A finished feed's outcome as (text, grade), None without a `result`.
 
-    `result` read through `FEED_RESULT` with `err_code` considered. A "nothing
-    came out" outcome beside dispensed food is not the skip the amounts disprove:
-    it reads "incomplete", with its raw number, still graded CONFLICTED. Both such
-    meals on record put out less than the 2+2 portions planned: 2+1 with `result:
-    10`, and 1+2 with `result: 9, err_code: 0, surplus_standard: 3` (a D4SH,
-    2026-12-29). Why they stopped short is not known.
+    `result` read through `FEED_RESULT` with `err_code` considered. A meal that
+    put food out and yet did not end in 0 is "incomplete": three are on record,
+    all from a D4SH, and in each the hopper that served short was reported empty
+    by the same message (`state.food1`/`food2` 0). That is what is said when
+    `state` says it, graded INFERRED; the numbers alone would not do, being
+    different each time:
+
+        result 1    0+1 portions   food2 = 0   (2026-12-05)
+        result 10   2+1 portions   food2 = 0   (2026-12-05)
+        result 9    1+2 portions   food1 = 0   (2026-12-29)
+
+    Without it, "incomplete" keeps the raw number, graded CONFLICTED, for the
+    outcomes whose name says nothing came out: the amounts disprove those.
     """
     result = to_int(content.get("result"), None)
     if result is None:
         return None
     key = feed_result(result, to_int(content.get("err_code"), None))
     name = FEED_RESULT.get(key)
+    dispensed = (feed_dispensed(content) or 0) > 0
+    why = _empty_hoppers(state) if dispensed and key != 0 else None
+    if why is not None:
+        return f"incomplete ({why})", INFERRED
     if name is None:
         return f"result {result}", UNVERIFIED
-    if key in FEED_RESULT_NOTHING_OUT and (feed_dispensed(content) or 0) > 0:
+    if key in FEED_RESULT_NOTHING_OUT and dispensed:
         return f"incomplete (result {result})", CONFLICTED
     return name, CONFIRMED
 

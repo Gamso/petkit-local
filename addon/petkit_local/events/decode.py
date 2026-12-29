@@ -348,10 +348,18 @@ def _is_feeding(event_type: str | None, device_type: str | None) -> bool:
 
 def _event_result(value: Any, event_type: str | None,
                   device_type: str | None) -> tuple[str, str]:
-    """Calibration result 1 on a T4 is success, not a cleaning termination."""
+    """`result` read by the event it is on, where that is known to matter.
+
+    Calibration result 1 on a T4 is success, not a cleaning termination, and a
+    deodorizing's 6 is a short one, not a cycle cut off.
+    """
     if ((device_type or "").lower() == "t4"
             and str(event_type) == codes.T4_LITTER_CALIBRATION_EVENT):
         return _enum(codes.T4_LITTER_CALIBRATION_RESULTS, value, "result {n}")
+    code = codes.lookup(str(event_type or ""), device_type)
+    if (code is not None and code.done_word == "deodorizing"
+            and to_int(value, None) == codes.SPRAY_SHORT_RESULT):
+        return "completed (short)", codes.INFERRED
     return _result_field(value)
 
 
@@ -658,7 +666,8 @@ def event_label(event_type: str | None,
     `state` is the device snapshot attached to the report. It matters only for
     a code whose CONTENT cannot say which way the event went: the light fires
     the same payload switching on as switching off, and only the state tells
-    them apart. Omitting it degrades to the generic wording, never to a wrong
+    them apart, and only the state says which hopper ran empty during a meal.
+    Omitting it degrades to the generic wording, never to a wrong
     direction.
 
     Layers, each applied only when the data supports it, so an event that
@@ -693,7 +702,8 @@ def event_label(event_type: str | None,
             label = f"{trigger} {noun}" if trigger else noun
         else:
             if code.kind == codes.KIND_FEEDING:
-                outcome, _ = codes.feed_outcome(content or {}) or (f"result {result}", UNKNOWN)
+                outcome, _ = codes.feed_outcome(content or {}, state) or (
+                    f"result {result}", UNKNOWN)
             elif code.done_word == codes.DEEP_CLEAN_DONE_WORD:
                 outcome, _ = _enum(codes.FOUNTAIN_W7H_DISINFECT_RESULTS,
                                    result, "result {n}")

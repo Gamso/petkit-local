@@ -198,7 +198,7 @@ async def api_event_detail(request: web.Request) -> web.Response:
         "event": {
             "id": row.get("id"), "event_uid": row.get("event_uid"),
             "event_type": event_type, "event_kind": row.get("event_kind"),
-            "label": decode.event_label(event_type, content, device_type, plain=True),
+            "label": decode.event_label(event_type, content, device_type, state, plain=True),
             "ts": row.get("ts"), "created_at": row.get("created_at"),
             "source": row.get("source"), "device_id": row.get("device_id"),
             "device_type": device_type, "pet_id": row.get("pet_id"),

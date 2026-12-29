@@ -405,3 +405,42 @@ def test_every_fault_with_advice_is_one_the_family_can_report():
             *(flags for families, flags in codes.ERROR_FLAGS if members <= families))
         assert set(table) <= known
         assert all(h.advice.endswith(".") for h in table.values())
+
+
+# --- outcomes the numbers alone do not say ----------------------------------
+# A D4SH (fw 916) ended three short meals in 1, 10 and 9, each time with the
+# hopper that served less reported empty by the same message.
+
+def test_a_short_meal_names_the_hopper_that_ran_empty():
+    for result, out, food, why in (
+            (1, (0, 1), (2, 0), "hopper 2 empty"), (10, (2, 1), (2, 0), "hopper 2 empty"),
+            (9, (1, 2), (0, 2), "hopper 1 empty"), (9, (1, 0), (0, 0), "hoppers empty")):
+        content = {"result": result, "err_code": 0,
+                   "real_amount1": out[0], "real_amount2": out[1]}
+        state = {"food1": food[0], "food2": food[1]}
+        assert decode.event_label("feed_over", content, "d4sh", state) == \
+            f"Feeding incomplete ({why})"
+
+
+def test_an_empty_hopper_does_not_rename_other_outcomes():
+    dry = {"food1": 0, "food2": 2}
+    def label(**content):
+        return decode.event_label("feed_over", content, "d4sh", dry)
+    # A meal served in full, the last one the hopper had.
+    assert label(result=0, real_amount1=2, real_amount2=2) == "Feeding completed"
+    # Nothing came out: the outcome's own name stands.
+    assert label(result=8, err_code=10, real_amount1=0, real_amount2=0) == \
+        "Feeding skipped (bowl not empty)"
+    assert label(result=9, real_amount1=-1, real_amount2=-1) == "Feeding skipped (hoppers empty)"
+
+
+def test_a_short_deodorizing_ran():
+    """A T4's 6: 30 s where a 0 lasts 61, before the cleaning that follows a visit."""
+    content = {"start_reason": 0, "result": 6, "err": None}
+    assert decode.event_label("spray_over", content, "t4") == "Auto deodorizing completed (short)"
+    assert _field(decode.decode_content("spray_over", content, "t4"), "result").grade == \
+        codes.INFERRED
+    assert codes.litter_cycle_result(2, 6, "t4") == codes.CYCLE_COMPLETED
+    # The number is the deodorizing's alone.
+    assert "result 6" in decode.event_label("clean_over", content, "t4")
+    assert codes.litter_cycle_result(0, 6, "t4") == codes.CYCLE_UNKNOWN

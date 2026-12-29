@@ -31,7 +31,9 @@ from petkit_local.ai.pets import (
 from petkit_local.devices.base import Device
 from petkit_local.devices.ble import BLEDevice
 from petkit_local.events import cycles, decode
-from petkit_local.events.sessions import content_of_row, served_amounts, session_filters
+from petkit_local.events.sessions import (
+    content_of_row, served_amounts, session_filters, state_of_row,
+)
 from petkit_local.ha.commands import DESTRUCTIVE_ACTIONS, device_actions
 from petkit_local.ha.discovery import EntityDef
 from petkit_local.ha.schedules import is_dual_hopper
@@ -474,7 +476,7 @@ def event_detail(row: dict[str, Any], pets: dict[int, dict[str, Any]],
         "ts": _ts(row.get("ts")),
         "event_type": event_type,
         "event_kind": row.get("event_kind"),
-        "label": decode.event_label(event_type, content, device_type),
+        "label": decode.event_label(event_type, content, device_type, state_of_row(row)),
         "pet": pet_ref(pets, row.get("pet_id")),
         "facts": decode.summary_bits(event_type, content),
         "fields": [{"key": f.key, "label": f.label, "text": f.text}
