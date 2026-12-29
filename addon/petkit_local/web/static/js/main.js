@@ -42,6 +42,7 @@ import './nav.js';
 import './commands.js';
 import './schedules.js';
 import './log.js';
+import './traffic.js';
 import './capture.js';
 import './setup.js';
 import './patchers.js';

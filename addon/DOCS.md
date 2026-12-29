@@ -58,8 +58,8 @@ dispense quantities as unverified on this model. Disabling `mqtt_tls` caused a
 signup loop after one restart, so leave it enabled.
 
 Payload capture and proxy mode are **not** options here. Both are things you turn on
-while watching a device, so they live in the panel's **Settings** page, take
-effect immediately, and persist to `/data/settings_overrides.json`.
+while watching a device, so they live in the panel (**Settings** for proxy mode,
+**Maintenance → Live traffic** for the capture), take effect immediately, and persist to `/data/settings_overrides.json`.
 
 ## Ports
 
@@ -859,11 +859,11 @@ existing command meanings.
 
 ## Getting help
 
-- **Maintenance → Logs** shows every request a device makes, and can save it to a file
+- **Maintenance → Live traffic** shows every request a device makes, and can save it to a file
   to attach to an issue.
 - The **Settings** page has connection diagnostics and the exact values a device
   needs.
-- Turning on **Traffic capture** (Settings) records raw payloads to
+- Turning on **Record all traffic to files** (same page) records raw payloads to
   `/data/capture/*.jsonl`. That is the single most useful thing to attach when
   something is wrong for a device model this project has not verified — see the
   supported-device table in the repository README for which those are.

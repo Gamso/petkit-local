@@ -115,6 +115,7 @@ async def api_patcher_status(request: web.Request) -> web.Response:
         entry: dict[str, Any] = {
             "id": pid,
             "name": pinfo["name"],
+            "summary": pinfo["summary"],
             "description": pinfo["description"],
             "status": status,
             "applied": applied,

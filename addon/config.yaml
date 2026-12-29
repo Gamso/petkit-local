@@ -106,7 +106,7 @@ options:
   go2rtc_webrtc_candidates: []
   # NOTE: proxy mode and payload capture are deliberately NOT options here.
   # Both are debugging switches you flip while watching a device, so they live
-  # in the panel's Setup -> Settings and persist to
+  # in the panel (Settings, Maintenance) and persist to
   # /data/settings_overrides.json instead of needing an add-on restart.
 schema:
   api_url: str?

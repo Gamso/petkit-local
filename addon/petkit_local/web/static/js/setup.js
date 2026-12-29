@@ -89,11 +89,10 @@ async function loadSetup() {
 
   v.innerHTML = `
   <div class="card"><h3>Settings${help(
-    'Proxy mode and capture live here and nowhere else — they are not configuration options. Both apply immediately and survive a restart.',
+    'Proxy mode lives here and nowhere else — it is not a configuration option. It applies immediately and survives a restart. Recording traffic to files is under Maintenance → Live traffic.',
   )}${w ? '' : ' <span class="badge warn">read-only — running outside Home Assistant</span>'}</h3>
     <div class="ctrls">
       <label class="ctrl"><span>Proxy mode<br><span class="mut" style="font-size:11px">forward every device request to the real PetKit cloud and answer with its reply</span></span>${sw('proxy_mode', s.proxy_mode)}</label>
-      <label class="ctrl"><span>Traffic capture<br><span class="mut" style="font-size:11px">record HTTP + MQTT to JSONL (see Capture tab)</span></span>${sw('capture', s.capture)}</label>
     </div>
     <div style="margin-top:14px"><label class="mut">Upstream server${help(
       'Where to reach PetKit’s real cloud — for proxy mode, and for fetching firmware on the Maintenance page. The default suits most people.',

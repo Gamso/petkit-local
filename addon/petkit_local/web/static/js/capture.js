@@ -1,46 +1,41 @@
 import { BASE, api, esc, toast, fmtBytes } from './core.js';
-import { onAction } from './delegate.js';
+import { onAction, onChange } from './delegate.js';
 
 // ---------------- Capture ----------------
 async function loadCapture() {
-  const c = await api('capture');
+  const [c, info] = await Promise.all([api('capture'), api('info').catch(() => ({}))]);
   const v = document.getElementById('capView');
-  const what =
-    '<p class="sub">Capture records raw device traffic to <code>.jsonl</code> files (one JSON object per line) for protocol analysis — every HTTP request/response and every MQTT frame. Use it to reverse-engineer new payloads or debug a device that won\'t connect.</p>' +
-    '<div class="card" style="border-color:var(--warn);margin:0 0 14px"><p style="margin:0"><b>⚠ Every capture is sensitive.</b> These files are a verbatim recording of everything your device said and was told — nothing in them is filtered, because a capture is only useful if it is exact. Expect your <b>Wi-Fi SSID</b>, LAN addresses, the device serial and its signing secret in any of them, and in the <b>proxy</b> ones the full exchanges with PetKit <b>including your account credentials</b>. Read one before you send it anywhere.</p></div>';
-  if (!c.enabled) {
-    v.innerHTML =
-      '<h3>Capture is off</h3>' +
-      what +
-      '<p class="sub">Turn <b>Traffic capture</b> on in <a data-action="goto-tab" data-tab="setup">Settings</a> to start recording to <code>' +
-      esc(c.dir || '/data/capture') +
-      '</code>. It applies immediately — there is no configuration option and no restart.</p>';
-    return;
-  }
-  if (!c.files.length) {
-    v.innerHTML =
-      '<h3>Capture is on</h3>' +
-      what +
-      '<p class="mut">No files yet at <code>' +
-      esc(c.dir) +
-      '</code> — traffic will appear once a device talks to this app.</p>';
-    return;
-  }
-  v.innerHTML =
-    '<h3>Capture files</h3>' +
-    what +
-    '<table><thead><tr><th>File</th><th>Lines</th><th>Size</th><th></th></tr></thead><tbody>' +
-    c.files
-      .map(
-        f => `<tr><td><a data-action="view-capture" data-name="${esc(f.name)}">${esc(f.name)}</a></td><td>${esc(f.lines)}</td><td>${esc(fmtBytes(f.size))}</td>
-      <td class="cap-acts"><a href="${esc(BASE + 'api/capture/' + encodeURIComponent(f.name) + '/download')}">download</a>
-      <a data-action="delete-capture" data-name="${esc(f.name)}" data-size="${esc(f.size)}" class="danger-link">delete</a></td></tr>`,
-      )
-      .join('') +
-    '</tbody></table>' +
-    `<p class="sub" style="margin-top:10px">Nothing prunes these — a capture is deliberate, so it is kept in full until you delete it. Total on disk: <b>${esc(fmtBytes(c.files.reduce((n, f) => n + f.size, 0)))}</b> in <code>${esc(c.dir)}</code>.</p>` +
-    '<div id="capBody"></div>';
+  const files = c.files || [];
+  v.innerHTML = `
+    <label class="ctrl capture-switch" for="setting-capture"><span><b>Record all traffic to files</b><br>
+      <span class="mut">Every request and MQTT message, for analysing a problem. It starts at once, and nothing deletes the files but you.</span></span>
+      <span class="sw"><input type="checkbox" id="setting-capture" ${c.enabled ? 'checked' : ''} ${info.settings_writable === false ? 'disabled' : ''} data-change="set-capture"><span class="sl"></span></span></label>
+    <p class="notice-text"><b>Every capture is sensitive.</b> It is a verbatim recording, with nothing filtered: your <b>Wi-Fi SSID</b>, LAN addresses, the device serial and its signing secret, and in the <b>proxy</b> files the full exchanges with PetKit <b>including your account credentials</b>. Read one before you send it anywhere.</p>
+    ${
+      files.length
+        ? `<table><thead><tr><th>File</th><th>Lines</th><th>Size</th><th></th></tr></thead><tbody>${files.map(fileRow).join('')}</tbody></table>
+    <p class="sub" style="margin-top:10px"><b>${esc(fmtBytes(files.reduce((n, f) => n + f.size, 0)))}</b> in <code>${esc(c.dir)}</code>.</p>
+    <div id="capBody"></div>`
+        : c.enabled
+          ? `<p class="mut">Recording to <code>${esc(c.dir)}</code>. The first file appears once a device talks to this server.</p>`
+          : ''
+    }`;
 }
+const fileRow = f =>
+  `<tr><td><a data-action="view-capture" data-name="${esc(f.name)}">${esc(f.name)}</a></td><td>${esc(f.lines)}</td><td>${esc(fmtBytes(f.size))}</td>
+      <td class="cap-acts"><a href="${esc(BASE + 'api/capture/' + encodeURIComponent(f.name) + '/download')}">download</a>
+      <a data-action="delete-capture" data-name="${esc(f.name)}" data-size="${esc(f.size)}" class="danger-link">delete</a></td></tr>`;
+onChange('set-capture', async el => {
+  const r = await api('settings', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ capture: el.checked }),
+  });
+  toast(
+    r.ok ? (el.checked ? 'Recording' : 'Recording stopped') : 'Error: ' + (r.error || 'failed'),
+  );
+  loadCapture();
+});
 onAction('delete-capture', el => deleteCapture(el.dataset.name, Number(el.dataset.size)));
 async function deleteCapture(name, size) {
   // Irreversible and there is no second copy — a capture is usually the only

@@ -20,8 +20,8 @@
 <main>
   <nav id="toolNav" class="subnav hidden" aria-label="Maintenance pages">
     <a href="#patchers" data-tab="patchers">Patches</a>
-    <a href="#log" data-tab="log">Logs</a>
-    <a href="#capture" data-tab="capture">Capture</a>
+    <a href="#log" data-tab="log">Live traffic</a>
+    <a href="#devlogs" data-tab="devlogs">Device logs</a>
   </nav>
   <section id="tab-devices">
     <div id="devPanels"><div class="empty mut">Loading…</div></div>
@@ -29,19 +29,19 @@
   <section id="tab-timeline" class="hidden"><div id="timelineView">…</div></section>
   <section id="tab-pets" class="hidden"><div id="petsView">…</div></section>
   <section id="tab-log" class="hidden">
-    <div class="card">
-      <div class="row head">
-        <h3>Live traffic</h3>
-        <label class="mut">Device <select id="logDevice" data-change="log-device"><option value="">All devices</option></select></label>
-        <label class="mut"><input type="checkbox" id="hideHb" checked> hide heartbeats</label>
-        <label class="mut"><input type="checkbox" id="autoscroll" checked> autoscroll</label>
-        <span class="grow"></span>
-        <span id="logCount" class="mut"></span>
-        <button class="act" data-action="download-log">download</button>
-        <button class="act danger" data-action="clear-log">clear</button>
-      </div>
-      <div id="logView" class="log pane"></div>
+    <div class="tl-filterbar">
+      <div class="chips" id="logFilters" role="group" aria-label="Filter by kind"></div>
+      <select id="logDevice" data-change="log-device" aria-label="Device"><option value="">All devices</option></select>
+      <label class="mut check"><input type="checkbox" data-change="log-heartbeats"> Heartbeats</label>
+      <span class="grow"></span>
+      <button class="act ghost" id="logPause" data-action="pause-log">Pause</button>
+      <button class="act ghost" data-action="download-log">Download</button>
+      <button class="act ghost" data-action="clear-log">Clear</button>
     </div>
+    <div class="card"><div id="logView" class="traffic"></div><p id="logCount" class="mut log-count"></p></div>
+    <div id="capView" class="card"></div>
+  </section>
+  <section id="tab-devlogs" class="hidden">
     <div class="card devlog">
       <div class="row head">
         <h3>Device logs</h3>
@@ -73,7 +73,6 @@
       <pre id="p-log" style="display:none"></pre>
     </div>
   </section>
-  <section id="tab-capture" class="hidden"><div id="capView" class="card">…</div></section>
   <section id="tab-patchers" class="hidden"><div id="patchView">…</div></section>
   <section id="tab-setup" class="hidden"><div id="setupView">…</div></section>
 </main>

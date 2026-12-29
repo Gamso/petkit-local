@@ -44,7 +44,7 @@ MAX_LOG_FILES = 200
 async def api_events(request: web.Request) -> web.Response:
     """A bare JSON array of the most recent hub events, oldest first.
 
-    Optionally narrowed to one `?device=`. This backfills the Log tab on load;
+    Optionally narrowed to one `?device=`. This backfills the Live traffic page on load;
     `api_ws` is what keeps it live afterwards.
     """
     hub = request.app[HUB]

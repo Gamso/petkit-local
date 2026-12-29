@@ -239,6 +239,7 @@ def patch_ctrl(data: bytes) -> tuple[bytes, int]:
 PATCHER_INFO = {
     "id": "mqtt",
     "name": "MQTT TLS Bypass",
+    "summary": "The device takes its commands from this server at once, instead of asking every few seconds.",
     "description": (
         "Patches the ctrl binary so it accepts any MQTT broker certificate "
         "(mbedtls_x509_crt_verify_with_profile → return 0). This is the "

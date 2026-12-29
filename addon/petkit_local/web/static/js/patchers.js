@@ -2,6 +2,25 @@ import { api, esc, toast, fmtBytes } from './core.js';
 import { onAction } from './delegate.js';
 
 // ---------------- Patchers ----------------
+// A run ends by drawing this page again, and what it wrote is then the only
+// account of why it failed: the logs and the opened details outlive a redraw.
+function keepOpened(v) {
+  const logs = [...v.querySelectorAll('pre.plog')].map(l => [l.id, l.textContent]);
+  const opened = [...v.querySelectorAll('details[data-k][open]')].map(d => d.dataset.k);
+  return () => {
+    for (const [id, text] of logs) if (text) showLog(id, text);
+    for (const d of v.querySelectorAll('details[data-k]'))
+      if (opened.includes(d.dataset.k)) d.open = true;
+  };
+}
+function showLog(id, text) {
+  const lg = document.getElementById(id);
+  if (!lg) return;
+  lg.style.display = 'block';
+  lg.textContent = text;
+  lg.scrollTop = lg.scrollHeight;
+}
+
 async function loadPatchers() {
   const ds = await api('devices');
   const v = document.getElementById('patchView');
@@ -10,58 +29,89 @@ async function loadPatchers() {
       '<div class="empty"><b>No devices connected</b><p class="mut">Connect a device first, then come back to apply patches.</p></div>';
     return;
   }
-  let html = `<div class="card" style="border-color:var(--warn)">
-    <p style="margin:0"><b>Warning: firmware modification</b> — These patchers modify files on the device filesystem. This is done at your own risk. The authors are not responsible for any bricking, damage, loss of warranty, or other issues. Read each description carefully before applying.</p>
-    <p style="margin:4px 0 0;font-size:0.85em;opacity:0.8">All patches are stored on the writable /system partition (jffs2). The read-only /app partition (squashfs) is never modified. Removing a patch just deletes the files from /system and reboots — the device returns to stock firmware.</p></div>`;
+  const cards = [];
+  const others = [];
   for (const dev of ds) {
     const p = await api('devices/' + dev.id + '/patcher');
-    if (!p.supported) {
-      const fw = await api('devices/' + dev.id + '/firmware');
-      html += fw.supported
-        ? firmwareCard(dev, fw)
-        : `<div class="card"><h3>${esc(dev.name)} <span class="chip">${esc(dev.type.toUpperCase())} · #${esc(dev.id)}</span></h3><p class="mut">Patchers are only available for the Linux models (T5, T6, T7, D4H, D4SH, W7H), and firmware patching for the T3, T4 and D4. This device uses a different platform.</p></div>`;
+    if (p.supported) {
+      cards.push(patchesCard(dev, p));
       continue;
     }
-    const ip = p.device_ip || '?';
-    html += `<div class="card"><h3>${esc(dev.name)} <span class="chip">${esc(dev.type.toUpperCase())} · #${esc(dev.id)}</span></h3>`;
-    if (!ip || ip === '?')
-      html +=
-        '<p class="badge warn">Device IP unknown — wait for a state_report before patching.</p>';
-    else {
-      // The one input to a patcher nobody typed: files are fetched from here.
-      html += `<p class="mut">Patchers fetch from the device at <b>${esc(ip)}</b>.</p>`;
-      if (p.device_ip_problem)
-        html += `<p class="badge warn">Not trusting ${esc(ip)}: ${esc(p.device_ip_problem)}. Apply and Remove will ask you for the device's address.</p>`;
-    }
-    ipProblems[dev.id] = p.device_ip_problem || '';
-    for (const [pid, pt] of Object.entries(p.patchers || {})) {
-      // Real newlines in the description are rendered by `white-space:pre-line`;
-      // only the literal two-character sequence "\n" becomes a <br>. Splitting
-      // first and escaping each piece keeps that without ever un-escaping.
-      const desc = String(pt.description ?? '')
-        .split('\\n')
-        .map(esc)
-        .join('<br>');
-      html += `<div class="card" style="margin:8px 0;background:var(--card2)">
-        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
-          <b>${esc(pt.name)}</b>
-          ${pt.applied ? '<span class="badge ok">applied</span>' : '<span class="badge">not applied</span>'}
-          ${pt.unavailable ? `<span class="badge warn">${esc(pt.unavailable)}</span>` : pt.greyed ? '<span class="badge ok">MQTT connected</span>' : ''}
-          <span class="grow"></span>
-          <span class="badge" title="Checked on the device before anything is written. The exact requirement is measured at apply time and is usually smaller.">needs ~${esc(fmtBytes(pt.needs_bytes))} free on /system</span>
-        </div>
-        <p class="sub" style="white-space:pre-line">${desc}</p>
-        ${pt.needs_pubkey ? `<div style="margin-bottom:8px"><label class="mut">Public key</label><input type="text" class="ssh-pubkey" data-dev="${esc(dev.id)}" data-patcher="${esc(pid)}" placeholder="ssh-rsa AAAA... or ecdsa-sha2-..." value="${esc(pt.ssh_pubkey || '')}" aria-label="Public key"></div>` : ''}
-        <div>
-          <button class="act${pt.greyed ? ' ghost' : ''}" ${pt.greyed || !ip || ip === '?' ? 'disabled' : ''} data-action="apply-patch" data-id="${esc(dev.id)}" data-patcher="${esc(pid)}" data-name="${esc(pt.name)}">Apply</button>
-          <button class="ghost act" data-action="remove-patch" data-id="${esc(dev.id)}" data-patcher="${esc(pid)}" data-name="${esc(pt.name)}">Remove</button>
-        </div>
-        <pre id="plog_${esc(dev.id)}_${esc(pid)}" style="display:none;margin-top:8px;font-size:11px;max-height:200px;overflow:auto"></pre>
-      </div>`;
-    }
-    html += '</div>';
+    const fw = await api('devices/' + dev.id + '/firmware');
+    if (fw.supported) cards.push(firmwareCard(dev, fw));
+    else others.push(dev.name);
   }
-  v.innerHTML = html;
+  const restore = keepOpened(v);
+  v.innerHTML = `<p class="sub">Patches change a device's own software, at your own risk: the authors are not responsible for a device that no longer starts or a lost warranty. Read a patch's details before you install it.</p>
+    ${cards.join('')}
+    ${others.length ? `<p class="mut">Nothing to patch on ${esc(others.join(', '))}.</p>` : ''}`;
+  restore();
+}
+
+// One patch, or one step of a firmware: what it is for on one line, its state
+// or its one button at the end of it, and the rest unfolded on demand.
+function patchRow({ key, name, summary, side, details, note }) {
+  return `<div class="patch">
+    <div class="patch-head">
+      <div class="grow"><b>${esc(name)}</b><div class="mut">${esc(summary)}</div></div>
+      ${side}
+    </div>
+    ${note || ''}
+    <details class="adv" data-k="${esc(key)}"><summary>Details</summary>${details}</details>
+    <pre class="plog" id="plog_${esc(key)}" style="display:none"></pre>
+  </div>`;
+}
+const cardHead = (dev, line) =>
+  `<h3>${esc(dev.name)}</h3><p class="sub">${esc([dev.type.toUpperCase() + ' · #' + dev.id, ...line].join(' · '))}</p>`;
+
+function patchesCard(dev, p) {
+  const ip = p.device_ip;
+  const all = Object.entries(p.patchers || {});
+  const active = all.filter(([, pt]) => pt.applied).length;
+  ipProblems[dev.id] = p.device_ip_problem || '';
+  let head = cardHead(dev, [
+    ...(dev.firmware ? ['firmware ' + dev.firmware] : []),
+    `${active} of ${all.length} patches active`,
+    // The one input to a patcher nobody typed: files are fetched from here.
+    ...(ip ? ['reached at ' + ip] : []),
+  ]);
+  if (!ip)
+    head +=
+      '<p class="badge warn">Device IP unknown — wait for a state_report before patching.</p>';
+  else if (p.device_ip_problem)
+    head += `<p class="badge warn">Not trusting ${esc(ip)}: ${esc(p.device_ip_problem)}. Install and Remove will ask you for the device's address.</p>`;
+  return `<div class="card">${head}${all.map(([pid, pt]) => patchCardRow(dev, pid, pt, !!ip)).join('')}</div>`;
+}
+
+function patchCardRow(dev, pid, pt, reachable) {
+  const data = `data-id="${esc(dev.id)}" data-patcher="${esc(pid)}" data-name="${esc(pt.name)}"`;
+  const cannot = pt.greyed || !reachable ? ' disabled' : '';
+  // Real newlines in the description are rendered by `white-space:pre-line`;
+  // only the literal two-character sequence "\n" becomes a <br>. Splitting
+  // first and escaping each piece keeps that without ever un-escaping.
+  const desc = String(pt.description ?? '')
+    .split('\\n')
+    .map(esc)
+    .join('<br>');
+  const badge = pt.unavailable
+    ? `<span class="badge warn">${esc(pt.unavailable)}</span>`
+    : pt.applied || pt.greyed
+      ? '<span class="badge ok">Active</span>'
+      : '';
+  return patchRow({
+    key: dev.id + '_' + pid,
+    name: pt.name,
+    summary: pt.summary,
+    side:
+      badge || `<button class="act" data-action="apply-patch" ${data}${cannot}>Install</button>`,
+    details: `
+      <p class="sub" style="white-space:pre-line">${desc}</p>
+      ${pt.needs_pubkey ? `<label class="mut field-label">Public key<input type="text" class="ssh-pubkey" data-dev="${esc(dev.id)}" data-patcher="${esc(pid)}" placeholder="ssh-rsa AAAA... or ecdsa-sha2-..." value="${esc(pt.ssh_pubkey || '')}"></label>` : ''}
+      <p class="mut" title="Checked on the device before anything is written. The exact requirement is measured at apply time and is usually smaller.">Needs about ${esc(fmtBytes(pt.needs_bytes))} free in the device's writable storage. The partition PetKit's software is on is never modified. Removing a patch deletes its files and restarts the device, which is then back to its original software.</p>
+      ${pt.greyed ? '<p class="mut">The device is connected over MQTT, so this patch is doing its work.</p>' : ''}
+      ${badge ? `<button class="act ghost" data-action="apply-patch" ${data}${cannot}>Apply again</button>` : ''}
+      <button class="act ghost" data-action="remove-patch" ${data}>Remove</button>`,
+  });
 }
 // ESP32 models (T3/T4/D4) have no filesystem to patch: the whole firmware is
 // rebuilt with our CA in place of PetKit's and flashed over OTA.
@@ -112,16 +162,46 @@ function firmwareCard(dev, fw) {
     ]);
   }
   if (fw.ca_sha256) rows.push(['CA (SHA-256)', `<code>${esc(fw.ca_sha256.slice(0, 16))}…</code>`]);
-  return `<div class="card"><h3>${esc(dev.name)} <span class="chip">${esc(dev.type.toUpperCase())} · #${id}</span></h3>
-    <p class="sub">Local MQTT needs this device to trust a certificate this app holds the key to. That certificate is compiled into its firmware, so the whole firmware is rebuilt — PetKit's own image with that one certificate swapped — and flashed over the air. The device keeps the firmware it was running in its other partition, and falls back to it if the new one ever fails to start. PetKit's image is also kept here, and <b>Roll back</b> flashes it back the same way. Keep the device powered while it flashes.</p>
-    <table class="stbl"><tbody>${rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v}</td></tr>`).join('')}</tbody></table>
-    <div style="margin-top:8px">
-      <button class="ghost act" data-action="fw-action" data-fw="fetch" data-id="${id}">Fetch from PetKit</button>
-      <button class="act" ${rel && !job ? '' : 'disabled'} data-action="fw-action" data-fw="flash" data-id="${id}">Flash patched</button>
-      <button class="ghost act" ${rel && !job ? '' : 'disabled'} data-action="fw-action" data-fw="rollback" data-id="${id}">Roll back to stock</button>
-      ${job ? `<button class="ghost act" data-action="fw-action" data-fw="cancel" data-id="${id}">Cancel job</button>` : ''}
-    </div>
-    <pre id="plog_${id}_esp32fw" style="display:none;margin-top:8px;font-size:11px;max-height:200px;overflow:auto"></pre>
+  const button = (fwAction, label, cls = '', off = false) =>
+    `<button class="act${cls}" ${off ? 'disabled' : ''} data-action="fw-action" data-fw="${fwAction}" data-id="${id}">${label}</button>`;
+  const patched = fw.running === 'patched';
+  const busy = !!job;
+  // What stops a patched device from reaching this server, said without
+  // unfolding anything: it is the one thing left for a person to do.
+  const lost =
+    patched && !fw.mqtt_connected && b && !(b.host && b.resolves_to.includes(b.host))
+      ? `<p class="badge warn">${esc(b.name)} does not point at this server yet. Your router or DNS server has to answer ${esc(b.host || "this server's address")} for that name.</p>`
+      : '';
+  return `<div class="card">${cardHead(dev, fw.firmware ? ['firmware ' + fw.firmware] : [])}
+    ${patchRow({
+      key: dev.id + '_esp32fw',
+      name: 'Local MQTT',
+      summary: `${dev.name} trusts this server and keeps a live connection to it.`,
+      side: busy
+        ? `<span class="badge warn">${job.started_at ? 'Flashing' : 'Waiting for the device'}</span>${button('cancel', 'Cancel', ' ghost')}`
+        : patched
+          ? fw.mqtt_connected
+            ? '<span class="badge ok">Active</span>'
+            : '<span class="badge warn">Installed, not connected</span>'
+          : rel
+            ? button('flash', 'Install')
+            : button('fetch', 'Fetch from PetKit'),
+      note:
+        lost +
+        (last && !last.ok
+          ? `<p class="badge warn">Last job failed: ${esc(last.detail)}</p>`
+          : !rel && !busy
+            ? `<p class="mut">First step: get PetKit's own firmware, which is kept here for a return to it.</p>`
+            : ''),
+      details: `
+        <p class="sub">Local MQTT needs this device to trust a certificate this app holds the key to. That certificate is compiled into its firmware, so the whole firmware is rebuilt — PetKit's own image with that one certificate swapped — and flashed over the air. The device keeps the firmware it was running in its other partition, and falls back to it if the new one ever fails to start. PetKit's image is also kept here, and <b>Roll back</b> flashes it back the same way. Keep the device powered while it flashes.</p>
+        <table class="stbl"><tbody>${rows.map(([k, val]) => `<tr><td>${esc(k)}</td><td>${val}</td></tr>`).join('')}</tbody></table>
+        <div class="form-actions">
+          ${rel ? button('fetch', 'Fetch again from PetKit', ' ghost', busy) : ''}
+          ${patched ? button('flash', 'Flash patched again', ' ghost', !rel || busy) : ''}
+          ${button('rollback', 'Roll back to stock', ' ghost', !rel || busy)}
+        </div>`,
+    })}
   </div>`;
 }
 const FW_CONFIRM = {
@@ -168,11 +248,17 @@ function confirmedAddress(id) {
   );
 }
 async function applyPatch(id, patcher, name) {
+  const key = document.querySelector(`.ssh-pubkey[data-patcher="${patcher}"][data-dev="${id}"]`);
+  if (key && !key.value.trim()) {
+    key.closest('details').open = true;
+    key.focus();
+    return toast('Paste your public key first');
+  }
   if (
     !confirm(
-      'Apply "' +
+      'Install "' +
         name +
-        '" to this device?\n\nThis modifies the device firmware. Make sure you understand what it does. Proceed?',
+        '" on this device?\n\nThis modifies the device firmware. Make sure you understand what it does. Proceed?',
     )
   )
     return;
@@ -183,7 +269,7 @@ async function applyPatch(id, patcher, name) {
     lg.style.display = 'block';
     lg.textContent = 'Starting...\n';
   }
-  toast('Applying ' + name + '...');
+  toast('Installing ' + name + '...');
   const r = await api('devices/' + id + '/patcher', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -191,9 +277,7 @@ async function applyPatch(id, patcher, name) {
       patcher,
       action: 'apply',
       device_ip: deviceIp,
-      pubkey:
-        (document.querySelector(`.ssh-pubkey[data-patcher="${patcher}"][data-dev="${id}"]`) || {})
-          .value || '',
+      pubkey: key ? key.value : '',
     }),
   });
   if (!r.ok) {

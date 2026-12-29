@@ -61,6 +61,7 @@ def dropbear_path_for(arch: str) -> str:
 PATCHER_INFO = {
     "id": "ssh",
     "name": "Persistent SSH Access",
+    "summary": "A shell on the device, for developers.",
     "description": (
         "Installs Dropbear SSH on port 22 with public key authentication. "
         "Uses the device boot wrapper for persistence — SSH starts "

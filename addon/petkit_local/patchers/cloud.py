@@ -305,6 +305,7 @@ def patch_cloud(data: bytes) -> tuple[bytes, list[dict]]:
 PATCHER_INFO = {
     "id": "cloud",
     "name": "Local Storage (Cloud Upload)",
+    "summary": "Photos and videos are stored here instead of at PetKit.",
     "description": (
         "Patches the cloud binary to upload photos and videos to your local "
         "bucket server instead of PetKit's cloud. This enables local storage "
