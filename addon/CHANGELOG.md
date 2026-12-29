@@ -61,6 +61,10 @@
   litter box and in the list, when a pet last ate and last used a box on its
   card, and on an empty day of the Timeline a button to the last day that has
   something.
+- **Two outcomes are said in words instead of a number** (issue #248): a
+  Dual-Hopper's meal cut short names the hopper that ran empty, and the short
+  deodorizing a litter box runs as it starts cleaning up after a visit is
+  "completed (short)", not "result 6".
 - **Settings come one section at a time** (issue #230): PetKit cloud, Phone app
   access, Recordings, Import configuration and Server. What only matters in
   proxy mode is folded until it is on.

@@ -40,6 +40,7 @@ from petkit_local.app_api.notify.settings import (
     KIND_OFFLINE, KIND_TOILET,
 )
 from petkit_local.events import codes, decode
+from petkit_local.events.sessions import state_of_row
 from petkit_local.utils.coerce import to_float, to_int
 from petkit_local.utils.const import device_display_name
 
@@ -156,7 +157,7 @@ def from_event(row: Mapping[str, Any], pet_name: str | None = None) -> Notificat
                             tags=("cat", KIND_TOILET), **common)
 
     if codes.is_feed_done(code):
-        label = decode.event_label(event_type, content, device_type)
+        label = decode.event_label(event_type, content, device_type, state_of_row(row))
         result = to_int(content.get("result"), None)
         outcome = codes.feed_result(content) if result is not None else 0
         if outcome == 0:
