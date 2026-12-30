@@ -320,7 +320,26 @@ onAction('copy-url', el => {
 // whose markup has not changed is not drawn again, and would keep it.
 const FW_ASKING = new Set();
 function firmwareCheck(d) {
-  const asking = FW_ASKING.has(d.id);
+  return firmwareCard(d, {
+    key: 'd' + d.id,
+    warning:
+      'petkit-local does not install it. An official update can remove the patches applied to this device, or stop it from talking to petkit-local.',
+    title: "Asks PetKit once, in this device's name. Nothing is installed.",
+  });
+}
+// A fountain has no identity of its own at PetKit: the owner's account asks.
+function accFirmwareCheck(a) {
+  if (!a.firmware_check_supported) return '';
+  return firmwareCard(a, {
+    key: 'a' + a.petkit_id,
+    warning:
+      'petkit-local does not install it. A new firmware can change how the fountain talks over Bluetooth, and petkit-local may then no longer read it.',
+    title: 'Asks PetKit once, with your PetKit account. Nothing is installed.',
+    note: 'PetKit answers this only to an account: set yours in <a href="#setup/cloud">Settings</a>. A check can sign you out of PetKit’s own app.',
+  });
+}
+function firmwareCard(d, { key, warning, title, note }) {
+  const asking = FW_ASKING.has(key);
   const c = d.firmware_check;
   const has = d.firmware
     ? `This device runs <b>${esc(d.firmware)}</b>.`
@@ -333,21 +352,25 @@ function firmwareCheck(d) {
         older: `<span class="badge ok">Up to date</span> PetKit lists <b>${esc(c.version)}</b>, which is older. ${has}`,
         different: `PetKit lists <b>${esc(c.version)}</b>. ${has} Which one is newer cannot be told from the numbers.`,
       }[c.status];
-  return `<div class="card" id="fwcheck-${esc(d.id)}"><h3>Firmware updates</h3>
+  return `<div class="card" id="fwcheck-${esc(key)}"><h3>Firmware updates</h3>
     <p style="margin:0">${said}${c ? ` <span class="mut">Checked ${esc(relTime(c.checked_at))}.</span>` : ''}</p>
-    ${c && c.status === 'update' ? '<p class="sub" style="margin:8px 0 0">petkit-local does not install it. An official update can remove the patches applied to this device, or stop it from talking to petkit-local.</p>' : ''}
-    <div style="margin-top:10px"><button class="act" data-action="firmware-check" data-id="${esc(d.id)}" ${asking ? 'disabled' : ''} title="Asks PetKit once, in this device's name. Nothing is installed.">${asking ? 'Asking PetKit…' : icon('refresh') + 'Check for updates'}</button></div></div>`;
+    ${c && c.status === 'update' ? `<p class="sub" style="margin:8px 0 0">${warning}</p>` : ''}
+    ${note ? `<p class="sub" style="margin:8px 0 0">${note}</p>` : ''}
+    <div style="margin-top:10px"><button class="act" data-action="firmware-check" data-key="${esc(key)}" ${asking ? 'disabled' : ''} title="${esc(title)}">${asking ? 'Asking PetKit…' : icon('refresh') + 'Check for updates'}</button></div></div>`;
 }
 onAction('firmware-check', async el => {
-  const id = Number(el.dataset.id);
-  if (FW_ASKING.has(id)) return;
-  FW_ASKING.add(id);
-  paintPanelBody(id);
-  const r = await api('devices/' + id + '/firmware/check', { method: 'POST' });
-  FW_ASKING.delete(id);
-  const d = DEV_DETAIL.get(id);
+  const key = el.dataset.key;
+  const id = Number(key.slice(1));
+  const paired = key[0] === 'a';
+  if (FW_ASKING.has(key)) return;
+  FW_ASKING.add(key);
+  showDevice();
+  const r = await api((paired ? 'ble/' : 'devices/') + id + '/firmware/check', { method: 'POST' });
+  FW_ASKING.delete(key);
+  // Looked up after the wait: a refresh may have replaced it meanwhile.
+  const d = paired ? ACCESSORIES.find(a => a.petkit_id === id) : DEV_DETAIL.get(id);
   if (r.ok && d) d.firmware_check = r.check;
-  paintPanelBody(id);
+  showDevice();
   toast(r.ok ? 'PetKit answered' : 'Error: ' + (r.error || '?'));
 });
 onAction('ble-read-now', async el => {
@@ -469,6 +492,7 @@ function accBody(a, page) {
       <div><div class="m-k">Poll interval</div><div class="m-v">${esc(a.poll_every)}s</div></div>
       <div><div class="m-k">Scan type</div><div class="m-v">${esc(a.wire_entry ? a.wire_entry.type : '—')}</div></div>
     </div></div>
+    ${accFirmwareCheck(a)}
     <div class="card"><h3>State</h3>${
       sensors.length
         ? entityTable({ id: a.petkit_id, entities: ents }, sensors)

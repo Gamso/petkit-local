@@ -32,8 +32,8 @@ def test_versions_are_only_ordered_when_numbered_alike(installed, listed, status
 @pytest.mark.parametrize("version", [None, True, "", "../../etc", {"a": 1}, "9" * 40])
 def test_an_unusable_version_is_not_kept(version):
     device = Device(device_type="t4", petkit_id=100)
-    assert firmware_check.record(device, version) is False
-    assert firmware_check.view(device) is None
+    assert firmware_check.record(device.config, version) is False
+    assert firmware_check.view(device.config, device.firmware) is None
 
 
 async def _setup(reply, *, device_type="d4sh", firmware="916"):
@@ -86,11 +86,11 @@ async def test_the_button_asks_once_and_the_answer_stays_on_the_page():
 
 async def test_a_refusal_is_said_and_the_last_answer_is_kept():
     client, cloud, device, _ = await _setup({"error": {"code": 704, "msg": "sign"}})
-    firmware_check.record(device, "916")
+    firmware_check.record(device.config, "916")
     try:
         r = await client.post("/api/devices/100/firmware/check")
         assert r.status == 502 and "704" in (await r.json())["error"]
-        assert firmware_check.view(device)["version"] == "916"
+        assert firmware_check.view(device.config, device.firmware)["version"] == "916"
     finally:
         await client.close()
         await cloud.close()

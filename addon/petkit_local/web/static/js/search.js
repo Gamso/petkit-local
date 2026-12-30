@@ -54,6 +54,7 @@ const PAGES = [
   ['Live traffic', 'Maintenance', ['log'], 'capture record log requests trafic journal'],
   ['Device logs', 'Maintenance', ['devlogs'], 'devrun debug journaux'],
   ['PetKit cloud', 'Settings', ['setup', 'cloud'], 'proxy mode official app relay nuage'],
+  ['PetKit account', 'Settings', ['setup', 'cloud'], 'email password firmware compte mot de passe'],
   [
     'Phone app access',
     'Settings',
@@ -180,7 +181,7 @@ function deviceEntries(d) {
       'Firmware updates',
       'Advanced',
       'version latest upgrade mise a jour',
-      `[data-action="firmware-check"][data-id="${d.id}"]`,
+      `[data-action="firmware-check"][data-key="d${d.id}"]`,
     ),
   );
   if (d.logInfo)
@@ -216,6 +217,15 @@ function accessoryEntries(a) {
       action,
     });
   }
+  if (a.firmware_check_supported)
+    out.push({
+      name: 'Firmware updates',
+      device: a.name,
+      where: 'Advanced',
+      to: at('advanced'),
+      find: `[data-action="firmware-check"][data-key="a${id}"]`,
+      words: 'version latest upgrade mise a jour',
+    });
   out.push({
     name: 'Edit the pairing',
     device: a.name,
