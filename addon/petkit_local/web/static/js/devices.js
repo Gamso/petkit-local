@@ -314,6 +314,42 @@ onAction('copy-url', el => {
   toast('Copied');
 });
 
+// Whether PetKit has a newer firmware. Asked only on the button: nothing here
+// contacts PetKit by itself, so the answer shown is as old as it says.
+// The question under way is drawn from here, not written on the button: a page
+// whose markup has not changed is not drawn again, and would keep it.
+const FW_ASKING = new Set();
+function firmwareCheck(d) {
+  const asking = FW_ASKING.has(d.id);
+  const c = d.firmware_check;
+  const has = d.firmware
+    ? `This device runs <b>${esc(d.firmware)}</b>.`
+    : 'This device has not said which version it runs.';
+  const said = !c
+    ? `${has} Nobody has asked PetKit for its latest yet.`
+    : {
+        update: `<span class="badge warn">Update available</span> PetKit has <b>${esc(c.version)}</b>. ${has}`,
+        current: `<span class="badge ok">Up to date</span> PetKit has nothing newer than <b>${esc(c.version)}</b>.`,
+        older: `<span class="badge ok">Up to date</span> PetKit lists <b>${esc(c.version)}</b>, which is older. ${has}`,
+        different: `PetKit lists <b>${esc(c.version)}</b>. ${has} Which one is newer cannot be told from the numbers.`,
+      }[c.status];
+  return `<div class="card" id="fwcheck-${esc(d.id)}"><h3>Firmware updates</h3>
+    <p style="margin:0">${said}${c ? ` <span class="mut">Checked ${esc(relTime(c.checked_at))}.</span>` : ''}</p>
+    ${c && c.status === 'update' ? '<p class="sub" style="margin:8px 0 0">petkit-local does not install it. An official update can remove the patches applied to this device, or stop it from talking to petkit-local.</p>' : ''}
+    <div style="margin-top:10px"><button class="act" data-action="firmware-check" data-id="${esc(d.id)}" ${asking ? 'disabled' : ''} title="Asks PetKit once, in this device's name. Nothing is installed.">${asking ? 'Asking PetKit…' : icon('refresh') + 'Check for updates'}</button></div></div>`;
+}
+onAction('firmware-check', async el => {
+  const id = Number(el.dataset.id);
+  if (FW_ASKING.has(id)) return;
+  FW_ASKING.add(id);
+  paintPanelBody(id);
+  const r = await api('devices/' + id + '/firmware/check', { method: 'POST' });
+  FW_ASKING.delete(id);
+  const d = DEV_DETAIL.get(id);
+  if (r.ok && d) d.firmware_check = r.check;
+  paintPanelBody(id);
+  toast(r.ok ? 'PetKit answered' : 'Error: ' + (r.error || '?'));
+});
 onAction('ble-read-now', async el => {
   const r = await api('ble/' + el.dataset.id + '/poll', { method: 'POST' });
   toast(
@@ -1175,6 +1211,8 @@ function renderPanelBody(d, page) {
       <div><div class="m-k">DeviceName</div><div class="m-v"><code>${esc(d.dn)}</code></div></div>
     </div>
   </div>
+
+  ${firmwareCheck(d)}
 
   ${
     sensors.length

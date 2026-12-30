@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- **A button says whether PetKit has a newer firmware for a device** (issue #259):
+  **Check for updates**, on the device's Advanced page, with the version it runs, the one PetKit
+  lists and when that was asked. PetKit is asked only when you press it, and nothing
+  is installed. Not tried on a real device yet, and not for Bluetooth accessories.
+
 ## 2.8.0 — 2026-12-30
 
 ### New

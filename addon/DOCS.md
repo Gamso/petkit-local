@@ -215,6 +215,20 @@ record until the card shows it connected under the shared name, then remove it.
 This has not yet been flashed onto a device by this app. It is done at your
 own risk, like every patcher.
 
+## Checking for a firmware update
+
+**Devices → a device → Advanced → Check for updates** asks PetKit which firmware it
+lists for that device and compares it with the one the device runs. PetKit is asked
+once per press, never on a schedule, and nothing is downloaded or installed.
+
+An official update can remove the patches applied to a device, or stop it from
+talking to petkit-local, so petkit-local never installs one by itself.
+
+PetKit answers only a device it knows: one that has never been signed up with PetKit
+is refused, and the panel says so. If your DNS points PetKit's names at petkit-local,
+set **DNS for upstream lookups** in Settings first. Bluetooth accessories have no such
+check: how PetKit's app asks for theirs is not known.
+
 ## Importing a device's configuration
 
 A device moved here keeps its settings and schedules only if this app already
