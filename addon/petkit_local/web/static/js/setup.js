@@ -2,6 +2,7 @@ import { loadAppAccess } from './appaccess.js';
 import { api, esc, relTime, toast } from './core.js';
 import { onAction, onChange } from './delegate.js';
 import { help } from './help.js';
+import { loadPetkitAccount } from './petkitaccount.js';
 import { parts } from './route.js';
 
 // ---------------- Setup ----------------
@@ -82,7 +83,7 @@ async function loadSetup() {
   const asked = parts()[1];
   const shown = SECTIONS.some(([k]) => k === asked) ? asked : 'cloud';
   const draw = {
-    cloud: () => cloudSection(i),
+    cloud: () => cloudSection(i) + '<div class="card" id="petkitAccountView">…</div>',
     phone: () => '<div class="card" id="appAccessView">…</div>',
     recordings: async () => recordingsSection((await api('retention')).retention || {}),
     import: importSection,
@@ -94,6 +95,7 @@ async function loadSetup() {
     `<div class="set-page">${sectionList(i, shown)}<div class="set-body">${html}</div></div>`;
   if (shown === 'cloud' && i.settings && i.settings.proxy_mode) loadBlocked(i.redactions || {});
   if (shown === 'phone') loadAppAccess();
+  if (shown === 'cloud') loadPetkitAccount();
 }
 
 function cloudSection(i) {

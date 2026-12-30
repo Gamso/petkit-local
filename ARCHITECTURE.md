@@ -34,6 +34,7 @@ petkit_local/
 │   ├── bucket.py      unauthenticated OSS sink, listening on 0.0.0.0
 │   ├── dns.py         resolver for upstream lookups only
 │   ├── cloud_fetch.py signs as the device to ask PetKit something directly
+│   ├── cloud_account.py the owner's PetKit account, for the one question it answers no device
 │   └── presence.py    proxy mode's opt-in keep-online heartbeat, paced by MQTT packets
 ├── mqtt/          broker.py (amqtt) · auth.py (Aliyun HMAC) · topics.py
 │                  bridge.py (device <-> us) · ble_relay.py (accessories through a parent)

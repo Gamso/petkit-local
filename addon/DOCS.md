@@ -215,6 +215,35 @@ record until the card shows it connected under the shared name, then remove it.
 This has not yet been flashed onto a device by this app. It is done at your
 own risk, like every patcher.
 
+## Checking for a firmware update
+
+**Devices → a device → Advanced → Check for updates** asks PetKit which firmware it
+lists for that device and compares it with the one the device runs. PetKit is asked
+once per press, never on a schedule, and nothing is downloaded or installed.
+
+An official update can remove the patches applied to a device, or stop it from
+talking to petkit-local, so petkit-local never installs one by itself.
+
+PetKit answers only a device it knows: one that has never been signed up with PetKit
+is refused, and the panel says so. If your DNS points PetKit's names at petkit-local,
+set **DNS for upstream lookups** in Settings first.
+
+### An EverSweet Max (CTW3)
+
+A Bluetooth fountain has no identity of its own at PetKit, so PetKit answers this
+question only to a signed-in account. Set yours under **Settings → PetKit cloud →
+PetKit account**: email, password and the account's country in two letters. The button
+is then on the fountain's Advanced page. Other Bluetooth accessories do not have it.
+
+- The account is used for this one question, when you press the button. Nothing else
+  in petkit-local uses it.
+- PetKit keeps one session per account. petkit-local signs in at the first check and
+  uses that session again for the next ones, but opening it can sign you out of
+  PetKit's own app, and signing in there again ends it.
+- It is kept in `/data/petkit_account.json`, and so in backups of the add-on. The
+  password is there as the MD5 that PetKit's login takes, which is enough to sign in:
+  treat that file as you would the password. **Remove account** erases it.
+
 ## Importing a device's configuration
 
 A device moved here keeps its settings and schedules only if this app already

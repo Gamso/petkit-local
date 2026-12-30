@@ -124,6 +124,13 @@ Two rules about placement that the map does not make obvious:
   rewritten to — the request it would otherwise send PetKit's storage itself. A pet imports under a NEW local id with PetKit's id bound as a `device_pet_ids_json` alias,
   because that foreign id is what a box matching against cloud-cached faces actually reports
   (`resolve_pet_ref`); `bind_pet_ref` then names the history retroactively.
+- **The owner's PetKit account answers one question, on one button.** `http/cloud_account.py` holds
+  it (panel only, never an add-on option, never the app API) for `ctw3/upgradeCheck`, which PetKit
+  refuses to a device's signature and to nobody signed in (code 5). PetKit keeps one session per
+  account, so signing in can sign the owner out of PetKit's app: sign in only when a check needs it,
+  reuse the stored session, never on a schedule. What is stored (the password's MD5, the session) is
+  enough to sign in: never return it, never log it. It goes only to `GATEWAY_DOMAINS`, over verified
+  TLS, whatever server PetKit's list names. Do not add a second use without asking the owner.
 - **A CTW3 is read by ONE Bluetooth at a time, and the answer to its 69 erases its history.**
   With `BLEDevice.direct` on, the server reads it (`ble_direct.py`) and `ble-sync` gives the phone no
   secret, so it asks `/sync` instead of connecting. `session.py` answers a 69 only for a history longer

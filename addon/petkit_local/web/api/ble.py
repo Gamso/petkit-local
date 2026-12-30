@@ -16,6 +16,7 @@ import aiohttp
 from aiohttp import web
 
 from petkit_local.ble_direct import supports_direct
+from petkit_local.devices import firmware_check
 from petkit_local.devices.ble import (
     BLE_TYPES, CLOUD_BINDING_ENDPOINTS, cloud_bindings, ctw3_secret_hex, normalize_mac,
     relay_blocker,
@@ -29,6 +30,7 @@ from petkit_local.utils.coerce import to_int
 from petkit_local.utils.dicts import dig_path
 from petkit_local.web.api._common import _cloud_upstream, _json_body, _path_id
 from petkit_local.web.api.devices import ModelChoiceRefused, model_view, parse_model_choice
+from petkit_local.web.api.firmware import ACCOUNT_CHECKED_TYPES
 from petkit_local.web.appkeys import (
     BLE_DIRECT, BLE_REGISTRY, BRIDGE, HA_PUBLISHER, HUB, REGISTRY,
 )
@@ -107,6 +109,10 @@ def _ble_view(dev: BLEDevice, reg: DeviceRegistry | None = None,
         "generation": dev.generation,
         # Read by the phone app when it syncs a CTW3's drinks; None until then.
         "firmware": dev.firmware,
+        # What PetKit listed the last time somebody asked, and whether it can be
+        # asked at all: only in the owner's account (`http/cloud_account.py`).
+        "firmware_check": firmware_check.view(dev.firmware_listed, dev.firmware),
+        "firmware_check_supported": dev.ble_type in ACCOUNT_CHECKED_TYPES,
         # The Model card, as a WiFi device's detail carries it; None for a
         # codename sold in one generation only.
         "modelInfo": _ble_model_view(dev),

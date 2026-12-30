@@ -195,6 +195,9 @@ class BLEDevice:
     #: as the phone app read them over its own link (`record_version`). Kept as
     #: sent rather than as text: it is `firmware` that decides how they read.
     version: dict[str, Any] = field(default_factory=dict)
+    #: What PetKit last listed as its firmware (`devices/firmware_check.py`),
+    #: kept out of `config` for the reason above. Empty until somebody asks.
+    firmware_listed: dict[str, Any] = field(default_factory=dict)
     #: The owner had the server read this accessory over its OWN Bluetooth
     #: (`ble_direct.py`), beside whatever its parent relays.
     direct: bool = False
@@ -372,6 +375,7 @@ class BLEDevice:
             "generation_learned": self.generation_learned,
             "history": self.history,
             "version": self.version,
+            "firmware_listed": self.firmware_listed,
             "direct": self.direct,
         }
 

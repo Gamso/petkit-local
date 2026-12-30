@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.8.0 — 2026-12-30
 
 ### New
 
@@ -10,11 +10,12 @@
   page. Turning it on fetches the pairing secret from PetKit if none is held. The
   phone app then asks petkit-local to sync instead of connecting to the fountain. A
   container needs the host's D-Bus socket: DOCS.md, "The server's own Bluetooth". Not
-  available in the Home Assistant app yet.
-- **A Bluetooth fountain's warnings are in the Timeline**, like every other device's
-  errors: water low, breakdown, filter to replace, low battery, when each starts and
-  when it is over. The time is that of the reading that saw it. Its cards also name
-  the fountain now.
+  available in the Home Assistant app yet. The connection and the status are confirmed
+  on a real fountain; a drink read this way is not yet.
+- **A Bluetooth fountain's warnings are in the Timeline** (issue #256), like every
+  other device's errors: water low, breakdown, filter to replace, low battery, when
+  each starts and when it is over. The time is that of the reading that saw it. Its
+  cards also name the fountain now.
 - **The panel has a search box** (issue #236), on every page: `Ctrl K` or `/`,
   or the magnifier. It finds a setting, an action or a page by its name, by its
   device ("feeder volume") or by an everyday word, French included ("son",
@@ -90,6 +91,15 @@
 - **Add a device works on a panel without HTTPS** (issue #230). It now starts with
   a choice: this browser, or one command to run on any computer with Bluetooth
   near the device. The page writes the command and has the script to download.
+- **A button says whether PetKit has a newer firmware for a device** (issue #259):
+  **Check for updates**, on the device's Advanced page, with the version it runs, the one PetKit
+  lists and when that was asked. PetKit is asked only when you press it, and nothing
+  is installed. Not tried on a real device yet.
+- **The same button on an EverSweet Max (CTW3)** (issue #261), in your PetKit account: PetKit answers
+  this question about a Bluetooth fountain to nobody else. Set the account under
+  **Settings**, **PetKit cloud**. It is used when you press the button and never
+  otherwise, but a check can sign you out of PetKit's own app. Not tried with a real
+  account yet.
 
 ### Fixed
 
