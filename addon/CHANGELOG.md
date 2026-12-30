@@ -1,19 +1,5 @@
 # Changelog
 
-## Unreleased
-
-### New
-
-- **A button says whether PetKit has a newer firmware for a device** (issue #259):
-  **Check for updates**, on the device's Advanced page, with the version it runs, the one PetKit
-  lists and when that was asked. PetKit is asked only when you press it, and nothing
-  is installed. Not tried on a real device yet.
-- **The same button on an EverSweet Max (CTW3)** (issue #261), in your PetKit account: PetKit answers
-  this question about a Bluetooth fountain to nobody else. Set the account under
-  **Settings**, **PetKit cloud**. It is used when you press the button and never
-  otherwise, but a check can sign you out of PetKit's own app. Not tried with a real
-  account yet.
-
 ## 2.8.0 — 2026-12-30
 
 ### New
@@ -105,6 +91,15 @@
 - **Add a device works on a panel without HTTPS** (issue #230). It now starts with
   a choice: this browser, or one command to run on any computer with Bluetooth
   near the device. The page writes the command and has the script to download.
+- **A button says whether PetKit has a newer firmware for a device** (issue #259):
+  **Check for updates**, on the device's Advanced page, with the version it runs, the one PetKit
+  lists and when that was asked. PetKit is asked only when you press it, and nothing
+  is installed. Not tried on a real device yet.
+- **The same button on an EverSweet Max (CTW3)** (issue #261), in your PetKit account: PetKit answers
+  this question about a Bluetooth fountain to nobody else. Set the account under
+  **Settings**, **PetKit cloud**. It is used when you press the button and never
+  otherwise, but a check can sign you out of PetKit's own app. Not tried with a real
+  account yet.
 
 ### Fixed
 
