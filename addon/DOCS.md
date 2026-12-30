@@ -476,7 +476,9 @@ read at its poll interval (30 minutes unless you changed it, 15 at least); **Rea
 now** does it at once. The line under the switch says how the last reading went.
 
 - A reading takes some ten seconds, during which neither a phone nor the relaying
-  device can connect to the fountain. When one of them holds it, petkit-local tries
+  device can connect to the fountain. petkit-local waits for the relaying device to
+  let it go, two minutes or so, and stops asking that device to read it for as long
+  as the server's readings work. When a phone holds the fountain, petkit-local tries
   again 5 minutes later.
 - Each reading sets the fountain's clock from the server's, as PetKit's app does.
 - The history stays on the fountain, so PetKit's app can still read it, up to 85

@@ -458,6 +458,12 @@ class BLERelay:
                 sent.add(cmd)
         self._pending_reads[ble.petkit_id] = sent
 
+    def holds(self, ble: BLEDevice) -> bool:
+        """Whether this accessory's parent has a session with it now, as far as is known."""
+        parent = self._registry.get(ble.link_with) if ble.link_with else None
+        held = self._open_session(parent) if parent is not None else None
+        return held is not None and held[0] == ble.petkit_id
+
     async def _handle_relay_over(self, device: Device, params: dict) -> None:
         """React to the parent reporting a BLE link up, failed, or closed.
 
@@ -670,6 +676,11 @@ class BLERelay:
         An accessory whose `connect` was held back (`_ble_connect`) keeps its
         old timestamp, so the next tick tries again rather than a whole
         interval later.
+
+        One the server reads over its own Bluetooth (`ble_direct.py`) is left
+        alone, or the two would keep each other off it: it takes one connection
+        at a time and a session here holds it for two minutes. Only once that
+        has brought nothing for two intervals is the parent asked again.
         """
         if not self._bridge.connected or not self._ble_registry or not device.mqtt_connected:
             return
@@ -682,6 +693,8 @@ class BLERelay:
         now = time.time()
         for ble in linked:
             if now - self._ble_poll_ts.get(ble.petkit_id, 0) < ble.poll_every:
+                continue
+            if ble.direct and now - ble.last_seen < 2 * ble.poll_every:
                 continue
             if await self._ble_connect(device, ble, action=1):
                 self._ble_poll_ts[ble.petkit_id] = now

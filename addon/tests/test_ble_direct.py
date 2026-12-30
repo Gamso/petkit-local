@@ -22,6 +22,7 @@ from types import SimpleNamespace
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
+from petkit_local import ble_direct
 from petkit_local.app_api.appkeys import BLE_DIRECT as APP_BLE_DIRECT
 from petkit_local.app_api.server import create_app_api
 from petkit_local.ble_direct import (
@@ -300,6 +301,22 @@ async def test_failures_are_retried_sooner_and_further_apart(rig):
     rig.radio.refuse = None
     assert await rig.reader.read(rig.ble)
     assert status.failures == 0 and status.error_code == ""
+
+
+async def test_the_parents_session_is_waited_out(rig, monkeypatch):
+    """A connected fountain does not advertise: looking for it then finds nothing."""
+    monkeypatch.setattr(ble_direct, "RELAY_TICK_SECONDS", 0.001)
+    held = [True, True, True, False]
+    rig.reader._relay_holds = lambda ble: held.pop(0)
+    assert await rig.reader.read(rig.ble)
+    assert held == []
+
+
+async def test_a_parent_that_never_lets_go_does_not_block_the_reading(rig, monkeypatch):
+    monkeypatch.setattr(ble_direct, "RELAY_TICK_SECONDS", 0.001)
+    monkeypatch.setattr(ble_direct, "RELAY_WAIT_SECONDS", 0.02)
+    rig.reader._relay_holds = lambda ble: True
+    assert await rig.reader.read(rig.ble)
 
 
 async def test_an_unexpected_error_does_not_escape(rig):

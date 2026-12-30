@@ -64,6 +64,12 @@ CONNECT_SECONDS = 30.0
 #: Bluetooth service itself hanging.
 READ_SECONDS = 150.0
 
+#: How long a relay session is waited out before looking for the fountain, a
+#: little over the longest one can last (`mqtt/ble_relay.py::
+#: BLE_SESSION_TIMEOUT_SECONDS`), and how often it is looked at meanwhile.
+RELAY_WAIT_SECONDS = 185.0
+RELAY_TICK_SECONDS = 1.0
+
 #: The ATT MTU a link has when nothing larger was agreed, and the largest
 #: PetKit's app asks for.
 _DEFAULT_MTU = 23
@@ -210,12 +216,15 @@ class DirectReader:
 
     def __init__(self, registry: BLERegistry, event_store: EventStore | None, *,
                  hub: EventHub | None = None, ha_publisher: HAPublisher | None = None,
-                 radio: Radio | None = None) -> None:
+                 radio: Radio | None = None,
+                 relay_holds: Callable[[BLEDevice], bool] | None = None) -> None:
         self._registry = registry
         self._event_store = event_store
         self._hub = hub
         self._ha_publisher = ha_publisher
         self._radio: Radio = radio if radio is not None else BleakRadio()
+        #: Whether the accessory's parent is connected to it now.
+        self._relay_holds = relay_holds
         self._status: dict[int, ReadStatus] = {}
         self._wake = asyncio.Event()
 
@@ -259,6 +268,7 @@ class DirectReader:
         error = code = ""
         new = 0
         try:
+            await self._wait_for_relay(ble)
             async with asyncio.timeout(READ_SECONDS):
                 new = await self._read(ble)
         except (RadioError, SessionError) as e:
@@ -289,6 +299,14 @@ class DirectReader:
             self._hub.publish("state", ble.petkit_id,
                               error or "read over the server's Bluetooth")
         return not error
+
+    async def _wait_for_relay(self, ble: BLEDevice) -> None:
+        """Let the parent's session end: until it does, the fountain cannot be seen."""
+        if self._relay_holds is None:
+            return
+        deadline = time.monotonic() + RELAY_WAIT_SECONDS
+        while self._relay_holds(ble) and time.monotonic() < deadline:
+            await asyncio.sleep(RELAY_TICK_SECONDS)
 
     async def _read(self, ble: BLEDevice) -> int:
         """The reading itself; how many drinks it stored for the first time.

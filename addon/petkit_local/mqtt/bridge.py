@@ -653,6 +653,11 @@ class MQTTBridge:
         (`mqtt/ble_relay.py`)."""
         return await self._ble_relay.request_ble_reading(device, ble)
 
+    def relay_holds(self, ble: BLEDevice) -> bool:
+        """Whether this accessory's parent has a Bluetooth session with it now
+        (`mqtt/ble_relay.py`)."""
+        return self._ble_relay.holds(ble)
+
     async def poll_ble_loop(self, period: float = 30.0) -> None:
         """Ask every paired accessory's parent for a reading, forever
         (`mqtt/ble_relay.py`). Started as a background task by `main/lifecycle.py`."""

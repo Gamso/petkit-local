@@ -322,7 +322,9 @@ async def start_background(services: Services, app_instance: web.Application) ->
     if services.notifier is not None:
         panel[panel_keys.NOTIFIER] = services.notifier
     # The server's own Bluetooth: idle until an accessory is switched to it.
-    ble_direct = DirectReader(ble_registry, event_store, hub=hub, ha_publisher=ha_publisher)
+    ble_direct = DirectReader(
+        ble_registry, event_store, hub=hub, ha_publisher=ha_publisher,
+        relay_holds=mqtt_bridge.relay_holds if mqtt_bridge is not None else None)
     panel[panel_keys.BLE_DIRECT] = ble_direct
 
     # Local S3/OSS bucket — accepts uploads from the device's cloud
