@@ -229,9 +229,10 @@ is refused, and the panel says so. If your DNS points PetKit's names at petkit-l
 set **DNS for upstream lookups** in Settings first.
 
 PetKit's answer depends on how the question describes the device, so petkit-local
-repeats the one the device last asked by itself. A YumShare Dual-Hopper 2 asks every 8
-hours, a Pura Max when it starts. Until then the button says to try again later, except
-on the T3, T4 and D4, which PetKit can be asked about without it.
+repeats the one the device last asked by itself. A YumShare Dual-Hopper 2 asks when it
+starts and every 8 hours. Until petkit-local has heard it once, the page says so: press
+**Restart** on the device's page and check a minute later. The T3, T4 and D4 can be
+checked without it.
 
 ### An EverSweet Max (CTW3)
 

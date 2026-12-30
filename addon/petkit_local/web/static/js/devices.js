@@ -325,6 +325,9 @@ function firmwareCheck(d) {
     warning:
       'petkit-local does not install it. An official update can remove the patches applied to this device, or stop it from talking to petkit-local.',
     title: "Asks PetKit once, in this device's name. Nothing is installed.",
+    note: d.firmware_check_waiting
+      ? `petkit-local first has to hear how this device describes itself when it looks for an update. It does that each time it starts: ${(d.actions || []).some(a => a.key === 'reboot') ? 'press <b>Restart</b> at the top of this page' : 'unplug it and plug it back in'}, then check a minute later. Without a restart it can take some hours.`
+      : '',
   });
 }
 // A fountain has no identity of its own at PetKit: the owner's account asks.
@@ -369,9 +372,11 @@ onAction('firmware-check', async el => {
   FW_ASKING.delete(key);
   // Looked up after the wait: a refresh may have replaced it meanwhile.
   const d = paired ? ACCESSORIES.find(a => a.petkit_id === id) : DEV_DETAIL.get(id);
-  if (r.ok && d) d.firmware_check = r.check;
+  // Not a failure: the device has yet to say how it describes itself.
+  const waiting = !r.ok && d && d.firmware_check_waiting;
+  if (r.ok && d) Object.assign(d, { firmware_check: r.check, firmware_check_waiting: false });
   showDevice();
-  toast(r.ok ? 'PetKit answered' : 'Error: ' + (r.error || '?'));
+  toast(r.ok ? 'PetKit answered' : (waiting ? '' : 'Error: ') + (r.error || '?'));
 });
 onAction('ble-read-now', async el => {
   const r = await api('ble/' + el.dataset.id + '/poll', { method: 'POST' });
