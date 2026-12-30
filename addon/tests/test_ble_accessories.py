@@ -979,6 +979,30 @@ async def _polls_after(bridge, reg, elapsed):
     return len(bridge._client.sent) > before
 
 
+async def test_a_fountain_the_server_reads_is_not_asked_for_through_its_parent():
+    """It takes one connection at a time, and a relay session holds it two minutes."""
+    bridge, reg, ble = _bridge_with("d4sh")
+    fountain = ble.get(700)
+    fountain.direct = True
+    fountain.last_seen = time.time() - 1.5 * fountain.poll_every
+    assert not await _polls_after(bridge, reg, 10 * fountain.poll_every)
+    # The server's readings brought nothing for too long: the parent is asked again.
+    fountain.last_seen = time.time() - 3 * fountain.poll_every
+    assert await _polls_after(bridge, reg, 10 * fountain.poll_every)
+
+
+async def test_the_bridge_says_while_a_parent_holds_an_accessory():
+    bridge, reg, ble = _bridge_with("d4sh")
+    fountain = ble.get(700)
+    assert not bridge.relay_holds(fountain)
+    assert await bridge.request_ble_reading(reg.get(10), fountain)
+    assert bridge.relay_holds(fountain)
+    await bridge._ble_relay._handle_relay_over(
+        reg.get(10), {"content": json.dumps({"action": 0, "result": 0,
+                                             "device": {"mac": "aabbccddeeff"}})})
+    assert not bridge.relay_holds(fountain)
+
+
 async def test_the_default_pace_is_ours_and_not_the_wire_interval():
     """Issue #213: PetKit's `interval: 240` was read as our own seconds, which
     made some 280 Bluetooth sessions a day on a parent the cloud leaves alone."""
@@ -2051,10 +2075,11 @@ def test_the_panel_offers_no_button_that_would_fail():
     press = actions.index("press-entity")
     assert actions.index("if (a.reports_via_parent)") < press
     assert actions.index("if (!a.reachable)") < press
-    # Read now sits beside the accessory's name, under the same two conditions.
+    # Read now sits beside the accessory's name, under the same two conditions,
+    # or for a fountain read over the server's own Bluetooth, parent or not.
     head = js[js.index("function accSummary("):]
     head = head[: head.index("\n}\n")]
-    gate = head.index("a.reachable && !a.reports_via_parent ?")
+    gate = head.index("(a.reachable || a.direct) && !a.reports_via_parent ?")
     assert gate < head.index("ble-read-now")
     assert "a.unreachable_reason" in actions
     assert "a.parent_firmware_job" in actions and 'data-tab="patchers"' in actions

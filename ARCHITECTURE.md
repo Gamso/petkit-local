@@ -23,6 +23,7 @@ see [`addon/DOCS.md`](addon/DOCS.md).)
 petkit_local/
 ├── main/          process lifecycle: cli -> wiring -> lifecycle
 ├── config.py      every tunable, from /data/options.json + Supervisor + CLI + panel
+├── ble_direct.py  a CTW3 read over the SERVER's Bluetooth (bleak -> host BlueZ), opt-in
 ├── http/          the cloud a device believes it is talking to
 │   ├── server.py      route table, and the catch-all that must stay last
 │   ├── appkeys.py     the app[...] / request[...] contract (device API + bucket)
@@ -41,7 +42,8 @@ petkit_local/
 │                  defaults.py per-category seed data · registry.py (atomic JSON)
 │                  state_parsers.py + state_tables.py + consumables.py
 │                  liveness.py the stale check + offline watchdog (HA or not)
-│                  ble/ (framing, W5, CTW3, registry, history: drink records, relay or phone)
+│                  ble/ (framing, W5, CTW3, registry, history: drink records from anywhere,
+│                  session: a CTW3 over a direct link)
 ├── ha/            categories.py device category -> entities · discovery.py EntityDef -> payload
 │                  publisher.py (the one HA-broker connection, outbound)
 │                  command_router.py + commands.py (inbound: HA write -> device command)
@@ -109,6 +111,7 @@ writes:  handlers/controls.py, feeding.py -> ha/commands.py, ha/schedules.py
          handlers/pets.py -> ai/pets.py PetRegistry (the panel's rules) -> UpdateFeed.pets_changed
          handlers/accessories.py (a CTW3 synced over the phone's own Bluetooth, #141)
                                  -> devices/ble/history.py, the relay's own store path
+                                 (or switched to the server's: /sync -> ble_direct.DirectReader)
 /ws:     EventHub --(device id marked dirty)--> updates.UpdateFeed: re-read, diff, fan out per socket
 /notifications/ws:  EventHub -> notify/notifier.py gates (kind, dedupe, rate limit)
                     -> notify/push.py endpoints, notify/channel.py: log + sockets

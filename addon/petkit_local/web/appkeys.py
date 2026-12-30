@@ -75,6 +75,7 @@ if TYPE_CHECKING:
     from petkit_local.ai.pets import PetRegistry
     from petkit_local.app_api.auth import AppAuth
     from petkit_local.app_api.notify.notifier import Notifier
+    from petkit_local.ble_direct import DirectReader
     from petkit_local.devices.ble import BLERegistry
     from petkit_local.devices.registry import DeviceRegistry
     from petkit_local.events.store import EventStore
@@ -104,3 +105,4 @@ BACKGROUND_TASKS: web.AppKey[set[asyncio.Task[Any]]] = web.AppKey("background_ta
 MQTT_BROKER: web.AppKey[Broker] = web.AppKey("mqtt_broker")
 GO2RTC: web.AppKey[Go2rtc] = web.AppKey("go2rtc")
 NOTIFIER: web.AppKey[Notifier] = web.AppKey("notifier")
+BLE_DIRECT: web.AppKey[DirectReader] = web.AppKey("ble_direct")

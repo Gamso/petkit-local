@@ -17,6 +17,12 @@ link: through its parent's relay the fountain answers reads and nothing else
   record that ever arrives both ways is one row. The same session tells the
   phone the fountain's firmware, so an upload may carry that too.
 
+* `POST .../sync` is for a fountain the owner switched to the SERVER's own
+  Bluetooth (`ble_direct.py`): it has the server read it now, and `ble-sync`
+  then says how that went. While it is switched, `ble-sync` hands out no
+  secret and says the phone cannot sync: a fountain takes one connection at a
+  time, and the phone's would only get in the server's way.
+
 An id the `DeviceRegistry` holds is a WiFi device, not an accessory, and is
 not found here, as everywhere an accessory is resolved (`inventory.accessory`).
 """
@@ -29,7 +35,9 @@ from typing import Any
 from aiohttp import web
 
 from petkit_local.app_api import inventory
-from petkit_local.app_api.appkeys import BLE_REGISTRY, EVENT_STORE, HUB, REGISTRY, SESSION
+from petkit_local.app_api.appkeys import (
+    BLE_DIRECT, BLE_REGISTRY, EVENT_STORE, HUB, REGISTRY, SESSION,
+)
 from petkit_local.app_api.handlers._common import path_int
 from petkit_local.app_api.middleware import ApiError
 from petkit_local.devices.ble import (
@@ -82,17 +90,6 @@ def _accessory_or_404(request: web.Request) -> BLEDevice:
     return found
 
 
-def _wire_mac(mac: str) -> str:
-    """The MAC as Android's `BluetoothAdapter.getRemoteDevice` takes it: `AA:BB:...`.
-
-    Stored canonical, twelve hex digits and no separators (`normalize_mac`);
-    anything else is handed back as stored rather than guessed at.
-    """
-    if len(mac) == 12 and all(c in "0123456789ABCDEF" for c in mac):
-        return ":".join(mac[i:i + 2] for i in range(0, 12, 2))
-    return mac
-
-
 def _cursor(ble: BLEDevice) -> int | None:
     """The accessory's history cursor as the API's whole Unix seconds; None for none."""
     cursor = history_cursor(ble)
@@ -104,7 +101,9 @@ async def ble_sync(request: web.Request) -> web.Response:
 
     For an accessory whose history the phone cannot sync (anything but a
     CTW3), `sync_supported` is false and nothing else is handed out: no
-    secret, no cursor.
+    secret, no cursor. The same for one the server reads over its own
+    Bluetooth, whose `server_sync` is then set: the phone asks for that instead
+    (`request_sync`).
 
     Raises:
         ApiError: 404 `accessory_not_found`; 409 `secret_unknown` for a CTW3
@@ -114,11 +113,16 @@ async def ble_sync(request: web.Request) -> web.Response:
     acc = _accessory_or_404(request)
     supported = acc.ble_type in BLE_HISTORY_SYNC_TYPES
     body: dict[str, Any] = {
-        "id": acc.petkit_id, "type": acc.ble_type, "mac": _wire_mac(acc.mac),
+        "id": acc.petkit_id, "type": acc.ble_type, "mac": acc.address or acc.mac,
         "sync_supported": supported, "secret": None, "history_cursor": None,
-        "clock_epoch": CTW3_CLOCK_EPOCH,
+        "clock_epoch": CTW3_CLOCK_EPOCH, "server_sync": None,
     }
-    if supported:
+    direct = request.app.get(BLE_DIRECT)
+    if supported and acc.direct and direct is not None:
+        body["sync_supported"] = False
+        body["history_cursor"] = _cursor(acc)
+        body["server_sync"] = direct.status(acc).view()
+    elif supported:
         if not isinstance(acc.secret, str) or not acc.secret.strip():
             raise ApiError(409, "secret_unknown", _SECRET_UNKNOWN)
         secret = ctw3_secret_hex(acc.secret)
@@ -131,6 +135,27 @@ async def ble_sync(request: web.Request) -> web.Response:
         log.info("app API: Bluetooth sync details of %s %d handed to %r",
                  acc.ble_type.upper(), acc.petkit_id, session.name if session else "?")
     return web.json_response(body, headers={"Cache-Control": "no-store"})
+
+
+async def request_sync(request: web.Request) -> web.Response:
+    """`POST /app/v1/accessories/{id}/sync` -> 202 `ServerSync`.
+
+    Asks the server to read the accessory now over its own Bluetooth. It takes
+    up to a couple of minutes, so this answers at once; `ble-sync` says when
+    `pending` is over and what came of it.
+
+    Raises:
+        ApiError: 404 `accessory_not_found`; 409 `server_sync_off` when the
+            owner has not switched this accessory to the server's Bluetooth.
+    """
+    acc = _accessory_or_404(request)
+    direct = request.app.get(BLE_DIRECT)
+    if direct is None or not acc.direct:
+        raise ApiError(409, "server_sync_off",
+                       "petkit-local does not read this accessory over its own Bluetooth; "
+                       "that is switched on in its panel")
+    direct.request(acc)
+    return web.json_response(direct.status(acc).view(), status=202)
 
 
 async def _read_upload(request: web.Request) -> dict[str, Any]:

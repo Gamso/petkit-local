@@ -32,7 +32,8 @@ info:
     `parent_id` names the device relaying them, and that device lists them in
     `accessories`. They have entities and actions, never a schedule or live video.
     A CTW3's drink history is read by the app itself, over its own Bluetooth link
-    (`/accessories/{id}/ble-sync`, `/accessories/{id}/drinks`).
+    (`/accessories/{id}/ble-sync`, `/accessories/{id}/drinks`), or by petkit-local
+    over the server's when the owner chose that (`/accessories/{id}/sync`).
 
     Adding a field to a response is a compatible change; removing or renaming one
     is not and requires `/app/v2`.
@@ -699,6 +700,12 @@ paths:
         fountain is paired to. That button is the only thing that asks PetKit's
         account, and nothing here presses it. An accessory of any other kind answers
         with `sync_supported` false and no secret.
+
+        **When `server_sync` is set, the phone must not connect.** The owner has
+        petkit-local read this fountain over the server's own Bluetooth, and it takes
+        one connection at a time. `sync_supported` is then false and `secret` null;
+        ask with `POST /accessories/{id}/sync` instead, and read this route again
+        until `server_sync.pending` is false.
       parameters:
         - { $ref: "#/components/parameters/AccessoryId" }
       responses:
@@ -723,6 +730,38 @@ paths:
             `secret_unknown`: no pairing secret is held for this CTW3, or
             `secret_invalid`: the one held is not 8 bytes of hex. `message` says what
             the owner does in the panel (Import from PetKit). Retry once it is done.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /accessories/{id}/sync:
+    post:
+      tags: [accessories]
+      operationId: requestAccessorySync
+      summary: Have petkit-local sync a fountain now, over the server's own Bluetooth.
+      description: |
+        Only for an accessory whose `BleSync.server_sync` is set. A reading takes up to
+        a couple of minutes, so this answers at once with `pending` true; read
+        `GET /accessories/{id}/ble-sync` until it is false, then `error_code` or
+        `new_drinks` says what came of it. New drinks reach `/ws` as `timeline`
+        messages. A reading already running is not started again.
+      parameters:
+        - { $ref: "#/components/parameters/AccessoryId" }
+      responses:
+        "202":
+          description: Asked.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServerSync" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: "`accessory_not_found`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: "`server_sync_off`: petkit-local does not read this accessory
+            over its own Bluetooth. The owner switches that on in the panel."
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -2132,7 +2171,7 @@ components:
 
     BleSync:
       type: object
-      required: [id, type, mac, sync_supported, secret, history_cursor, clock_epoch]
+      required: [id, type, mac, sync_supported, secret, history_cursor, clock_epoch, server_sync]
       properties:
         id: { type: integer }
         type:
@@ -2144,8 +2183,8 @@ components:
             `BluetoothAdapter.getRemoteDevice` takes it.
         sync_supported:
           type: boolean
-          description: Whether the app can sync this accessory's history (a `ctw3`
-            today). When false, `secret` and `history_cursor` are null.
+          description: Whether the app can sync this accessory's history itself (a
+            `ctw3` today, unless `server_sync` is set). When false, `secret` is null.
         secret:
           type: [string, "null"]
           format: password
@@ -2164,6 +2203,44 @@ components:
           const: 946684800
           description: The fountain's clock counts seconds from 2000-01-01 UTC; this is
             that instant in Unix seconds.
+        server_sync:
+          description: Set when petkit-local reads this accessory over the server's own
+            Bluetooth, so the phone asks for that rather than connecting; null
+            otherwise. A server older than this field leaves it out.
+          oneOf:
+            - { $ref: "#/components/schemas/ServerSync" }
+            - { type: "null" }
+
+    ServerSync:
+      type: object
+      description: How the server's own readings of an accessory are going. Not kept
+        across a restart.
+      required: [pending, tried_at, ok_at, error, error_code, new_drinks]
+      properties:
+        pending:
+          type: boolean
+          description: A reading is running or about to. The rest is the one before it.
+        tried_at:
+          type: [integer, "null"]
+          description: Unix seconds of the last reading started.
+        ok_at:
+          type: [integer, "null"]
+          description: Unix seconds of the last one that worked.
+        error:
+          type: [string, "null"]
+          description: Why the last one failed, in English; null when it worked.
+        error_code:
+          type: [string, "null"]
+          description: |
+            The same as a code. `bluetooth_unavailable`: the server cannot use its
+            Bluetooth. `not_found`: the fountain is out of the server's range, or
+            something else is connected to it. `secret_unknown`: no usable pairing
+            secret is held. `secret_refused`: the fountain refused the one held.
+            `link_lost`: the fountain stopped answering or the link broke. `failed`:
+            anything else. Treat an unknown code as `failed`.
+        new_drinks:
+          type: integer
+          description: Drinks the last reading that worked stored for the first time.
 
     DrinkUploadRequest:
       type: object

@@ -195,6 +195,9 @@ class BLEDevice:
     #: as the phone app read them over its own link (`record_version`). Kept as
     #: sent rather than as text: it is `firmware` that decides how they read.
     version: dict[str, Any] = field(default_factory=dict)
+    #: The owner had the server read this accessory over its OWN Bluetooth
+    #: (`ble_direct.py`), beside whatever its parent relays.
+    direct: bool = False
 
     def __post_init__(self) -> None:
         """Canonicalise the MAC at the point it is stored, not at each caller.
@@ -228,6 +231,16 @@ class BLEDevice:
         costs nothing.
         """
         return self.mac.lower()
+
+    @property
+    def address(self) -> str:
+        """The MAC as a Bluetooth stack takes one: `AA:BB:CC:DD:EE:FF`.
+
+        BlueZ and Android's `getRemoteDevice` agree on it. Empty for a stored
+        value that is not a MAC: no radio can be pointed at one.
+        """
+        mac = normalize_mac(self.mac)
+        return ":".join(mac[i:i + 2] for i in range(0, len(mac), 2))
 
     @property
     def generation_and_source(self) -> tuple[int | None, str]:
@@ -359,6 +372,7 @@ class BLEDevice:
             "generation_learned": self.generation_learned,
             "history": self.history,
             "version": self.version,
+            "direct": self.direct,
         }
 
     @classmethod
