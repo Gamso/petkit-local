@@ -31,6 +31,7 @@ from aiohttp import web
 from petkit_local.devices import firmware_check
 from petkit_local.http.cloud_fetch import (
     FIRMWARE_TIMEOUT, CloudRefused, download_firmware_module, fetch_firmware_listing,
+    fetch_newer_firmware,
 )
 from petkit_local.http.dns import UpstreamResolver
 from petkit_local.http.handlers.iot_device_info import self_mqtt_host
@@ -174,25 +175,40 @@ def _http(dns: str, timeout: aiohttp.ClientTimeout) -> aiohttp.ClientSession:
 
 
 async def api_firmware_check(request: web.Request) -> web.Response:
-    """Ask PetKit which firmware it lists for this device, and keep the answer.
+    """Ask PetKit whether it has a newer firmware for this device, and keep the answer.
+
+    In the device's own words when it has asked since it runs this firmware:
+    then an empty answer means nothing newer, so the installed version is what
+    gets kept. Before that, an ESP32 can still be asked for its model's whole
+    listing; for any other model there is no question to send yet.
 
     Nothing is downloaded or offered to the device. A failure leaves the
     previous answer in place.
 
     Returns:
         `{"ok": True, "firmware", "check": firmware_check.view(...)}`, or 502
-        with `error` when PetKit refused or was not reached.
+        with `error` when PetKit refused or was not reached, 409 when the device
+        has yet to ask.
     """
     d = _device_or_404(request)
+    question = firmware_check.question(d.config, d.firmware)
+    if question is None and d.device_type.lower() not in esp32_ota.PATCHABLE_TYPES:
+        return web.json_response(
+            {"error": "this device has not looked for an update yet, and PetKit has to be "
+                      "asked in its words. It does so when it starts or every few hours: try "
+                      "again later"},
+            status=409)
     try:
         async with _petkit(request.app, CHECK_TIMEOUT) as (session, upstream):
-            listing = await fetch_firmware_listing(session, upstream, d)
+            listing = (await fetch_newer_firmware(session, upstream, d, question) if question
+                       else await fetch_firmware_listing(session, upstream, d))
     except CloudRefused as e:
         return web.json_response({"error": str(e)}, status=502)
     except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as e:
         log.warning("Firmware check for %d failed: %s", d.petkit_id, e or type(e).__name__)
         return web.json_response({"error": "PetKit could not be reached"}, status=502)
-    if not firmware_check.record(d.config, listing.get("version")):
+    listed = listing.get("version") if listing.get("details") else d.firmware
+    if not firmware_check.record(d.config, listed):
         return web.json_response({"error": "PetKit's answer names no usable version"}, status=502)
     request.app[REGISTRY].save()
     return web.json_response({"ok": True, "firmware": d.firmware,

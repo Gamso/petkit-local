@@ -37,7 +37,7 @@ from urllib.parse import urlparse
 
 import aiohttp
 
-from petkit_local.http.cloud_fetch import CloudRefused
+from petkit_local.http.cloud_fetch import USER_AGENT, CloudRefused
 from petkit_local.utils.jsonio import atomic_write_text, read_json
 
 log = logging.getLogger(__name__)
@@ -54,6 +54,7 @@ API_VERSION = "13.2.1"
 
 #: PetKit's `error.code`s this module acts on.
 SESSION_EXPIRED = 5
+UNKNOWN_USERNAME = 102
 WRONG_PASSWORD = 122
 UNKNOWN_ACCOUNT = 125
 
@@ -200,7 +201,7 @@ class CloudAccount:
                 "region": self._data["country"].lower(), "username": self._data["username"],
                 "password": self._data["password_md5"]})
         except _Answered as e:
-            if e.code in (WRONG_PASSWORD, UNKNOWN_ACCOUNT):
+            if e.code in (UNKNOWN_USERNAME, WRONG_PASSWORD, UNKNOWN_ACCOUNT):
                 raise CloudRefused("PetKit refused the account set in Settings: check its "
                                    "address, password and country") from None
             raise CloudRefused(f"PetKit refused to sign in: {e}") from None
@@ -235,7 +236,9 @@ class CloudAccount:
             return _result(endpoint, resp.status, await resp.read())
 
     def _headers(self) -> dict[str, str]:
-        headers = {"X-Api-Version": API_VERSION, "X-Locale": "en-US",
+        # Without a User-Agent of ours, aiohttp sends its own, and PetKit's front
+        # server answers that one 403 before the API sees the request.
+        headers = {"User-Agent": USER_AGENT, "X-Api-Version": API_VERSION, "X-Locale": "en-US",
                    "X-Client": "android(16;petkit-local)", "X-Img-Version": "1",
                    "X-Timezone": _timezone_offset()}
         if session := self._data.get("session"):

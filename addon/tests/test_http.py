@@ -788,10 +788,16 @@ async def test_multi_config_json_strings():
 
 async def test_ota_check_is_an_empty_object():
     reg = DeviceRegistry()
+    reg.get_or_create(petkit_id=100, device_type="t5", serial_number="SN100")
     client = await _client(reg)
     try:
         r = await client.post("/6/t5/dev_ota_check", headers=HDR)
         assert (await r.json())["result"] == {}
+        # What it says of itself is kept, for the panel's "Check for updates".
+        form = {"hardware": "1", "firmware": "2.0", "firmwareDetails": "[]", "force": "0"}
+        r = await client.post("/6/t5/dev_ota_check", headers=HDR, data=form)
+        assert (await r.json())["result"] == {}
+        assert reg.get(100).config["firmware_question"]["hardware"] == "1"
     finally:
         await client.close()
 

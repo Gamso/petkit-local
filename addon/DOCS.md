@@ -228,6 +228,11 @@ PetKit answers only a device it knows: one that has never been signed up with Pe
 is refused, and the panel says so. If your DNS points PetKit's names at petkit-local,
 set **DNS for upstream lookups** in Settings first.
 
+PetKit's answer depends on how the question describes the device, so petkit-local
+repeats the one the device last asked by itself. A YumShare Dual-Hopper 2 asks every 8
+hours, a Pura Max when it starts. Until then the button says to try again later, except
+on the T3, T4 and D4, which PetKit can be asked about without it.
+
 ### An EverSweet Max (CTW3)
 
 A Bluetooth fountain has no identity of its own at PetKit, so PetKit answers this

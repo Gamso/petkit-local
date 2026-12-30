@@ -22,6 +22,7 @@ from urllib.parse import parse_qsl, urlparse
 
 from aiohttp import web
 
+from petkit_local.devices import firmware_check
 from petkit_local.http.appkeys import CONFIG, EVENT_HUB, REGISTRY
 from petkit_local.http.handlers._common import request_device
 from petkit_local.patchers import esp32_ota
@@ -84,12 +85,15 @@ async def handle_ota_check(request: web.Request) -> web.Response:
     device = request_device(request)
     if device is None or _endpoint(request) != "dev_ota_check":
         return web.json_response(NO_UPDATE)
+    form = await _form(request)
+    # What the panel's "Check for updates" repeats to PetKit, on a press.
+    if firmware_check.note_question(device.config, form):
+        request.app[REGISTRY].mark_dirty()
     job = esp32_ota.active_job(device)
     if job is None:
         return web.json_response(NO_UPDATE)
 
     config = request.app[CONFIG]
-    form = await _form(request)
     log.info("dev_ota_check from %d with a job armed: %s", device.petkit_id, form)
     release = esp32_ota.load_release(config.get("data_dir", "/data"),
                                      device.device_type, job["version"])

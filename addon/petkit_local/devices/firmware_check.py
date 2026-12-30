@@ -5,15 +5,24 @@ somebody presses the button (`web/api/firmware.py`). It is kept in a WiFi
 device's `config` or a Bluetooth accessory's `firmware_listed`, and compared
 again every time it is shown, so a device updated since stops being called out
 of date.
+
+A device asks the same thing by itself (`dev_ota_check`: a D4SH every 8 hours, a
+T4 when it starts), saying which hardware and modules it has. Those words are
+kept too, because PetKit answers nothing to a question worded for another model.
 """
 from __future__ import annotations
 
+import json
 import re
 import time
 from typing import Any
 
 #: The key it is kept under: `{"version": "1.660", "at": 1798622875}`.
 CHECK_KEY = "firmware_check"
+
+#: The device's own last question: `{"hardware", "firmware", "firmwareDetails"}`.
+QUESTION_KEY = "firmware_question"
+_MAX_DETAILS = 2048
 
 _VERSION_RE = re.compile(r"^[0-9A-Za-z._-]{1,32}$")
 
@@ -54,6 +63,33 @@ def record(store: dict[str, Any], version: Any) -> bool:
         return False
     store[CHECK_KEY] = {"version": text, "at": int(time.time())}
     return True
+
+
+def note_question(store: dict[str, Any], form: dict[str, str]) -> bool:
+    """Keep what a device just asked PetKit's way. True when it changed anything."""
+    details = form.get("firmwareDetails", "")
+    if not (form.get("hardware", "").isdigit() and _VERSION_RE.match(form.get("firmware", ""))
+            and len(details) <= _MAX_DETAILS):
+        return False
+    try:
+        if not isinstance(json.loads(details), list):
+            return False
+    except (ValueError, RecursionError):
+        return False
+    asked = {"hardware": form["hardware"], "firmware": form["firmware"],
+             "firmwareDetails": details}
+    if store.get(QUESTION_KEY) == asked:
+        return False
+    store[QUESTION_KEY] = asked
+    return True
+
+
+def question(store: dict[str, Any], installed: str | None) -> dict[str, str] | None:
+    """The device's own question, or None if it never asked with this firmware."""
+    kept = store.get(QUESTION_KEY)
+    if not isinstance(kept, dict) or not installed or kept.get("firmware") != installed:
+        return None
+    return kept
 
 
 def view(store: dict[str, Any], installed: str | None) -> dict[str, Any] | None:

@@ -208,6 +208,34 @@ async def fetch_firmware_listing(session: aiohttp.ClientSession, upstream: str,
     return result
 
 
+async def fetch_newer_firmware(session: aiohttp.ClientSession, upstream: str, device,
+                               question: dict[str, str]) -> dict[str, Any]:
+    """Ask PetKit whether it has something newer, in the device's own words.
+
+    `question` is the form the device itself last sent `dev_ota_check`
+    (`devices/firmware_check.py`): a D4SH is `hardware=2` with modules of its
+    own, and `_FIRMWARE_LISTING`, an ESP32's, gets it an empty answer.
+
+    Returns:
+        The `result` object, `{}` when PetKit has nothing newer.
+
+    Raises:
+        CloudRefused: as `fetch_as_device`, or on a `result` that is no object.
+    """
+    url = f"{upstream}/6/{device.device_type}/dev_ota_check"
+    headers = {"X-Device": x_device_header(device), "User-Agent": USER_AGENT}
+    async with session.post(url, data={**question, "force": "0"}, headers=headers,
+                            ssl=True) as resp:
+        raw = await resp.read()
+        status = resp.status
+    result = _decode_reply("dev_ota_check", status, raw).get("result")
+    if not isinstance(result, dict):
+        raise CloudRefused("dev_ota_check: PetKit sent no result object")
+    log.info("Asked PetKit for a newer firmware for device %d: %s", device.petkit_id,
+             result.get("version") or "none")
+    return result
+
+
 async def download_firmware_module(session: aiohttp.ClientSession, url: str, *,
                                    size: int, digest: str) -> bytes:
     """Download one firmware module and prove it is the one PetKit described.

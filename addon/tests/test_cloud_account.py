@@ -30,6 +30,13 @@ class FakePetKit:
         self.result: object = UPDATE
         self.login_error: dict | None = None
 
+    @web.middleware
+    async def front(self, request, handler):
+        """PetKit's front server: aiohttp's own User-Agent is answered 403."""
+        if "aiohttp" in request.headers.get("User-Agent", ""):
+            return web.Response(status=403, text="<html>403 Forbidden</html>")
+        return await handler(request)
+
     async def servers(self, request):
         return web.json_response({"result": {"list": [
             {"id": "FR", "gateway": f"http://{request.host}/latest/"}]}})
@@ -51,7 +58,7 @@ class FakePetKit:
 @pytest.fixture
 async def world(tmp_path, monkeypatch):
     petkit = FakePetKit()
-    cloud_app = web.Application()
+    cloud_app = web.Application(middlewares=[petkit.front])
     cloud_app.router.add_get("/v1/regionservers", petkit.servers)
     cloud_app.router.add_post("/latest/user/login", petkit.login)
     cloud_app.router.add_post("/latest/ctw3/upgradeCheck", petkit.check)
@@ -123,9 +130,10 @@ async def test_no_file_means_nothing_newer(world, result):
     assert body["check"]["version"] == "1.111"
 
 
-async def test_a_wrong_password_is_said_and_not_tried_twice(world):
+@pytest.mark.parametrize("code", [102, 122, 125])
+async def test_a_refused_account_is_said_and_not_tried_twice(world, code):
     panel, petkit, fountain, _ = world
-    petkit.login_error = {"code": 122, "msg": "wrong"}
+    petkit.login_error = {"code": code, "msg": "wrong"}
     await panel.post("/api/petkit-account", json=ACCOUNT)
     status, body = await _check(panel)
     assert status == 502 and "password" in body["error"]
