@@ -1,8 +1,12 @@
-"""The ESP32 firmware card: fetch a release, flash it, roll it back.
+"""Firmware: is there a newer one, and the ESP32 card that flashes one.
+
+`api_firmware_check` is for every model: it asks PetKit what it lists for the
+device and installs nothing. The rest is the ESP32 firmware card: fetch a
+release, flash it, roll it back.
 
 `patchers/esp32_ota.py` holds the store and the job; this is the panel's way in.
-Every action is a button: `fetch` is the one call to PetKit (signed as the
-device, like every other `http/cloud_fetch.py` request), and `flash` /
+Every action is a button: `check` and `fetch` are the calls to PetKit (signed
+as the device, like every other `http/cloud_fetch.py` request), and `flash` /
 `rollback` only arm a job — and close the MQTT session of a device that has
 one, since the job reaches it over HTTP only. The device does the rest the
 next time it asks `dev_ota_check`, and reports back through
@@ -15,12 +19,15 @@ from __future__ import annotations
 import asyncio
 import logging
 import socket
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
 from urllib.parse import urlparse
 
 import aiohttp
 from aiohttp import web
 
+from petkit_local.devices import firmware_check
 from petkit_local.http.cloud_fetch import (
     FIRMWARE_TIMEOUT, CloudRefused, download_firmware_module, fetch_firmware_listing,
 )
@@ -38,6 +45,9 @@ log = logging.getLogger(__name__)
 #: One fetch per device at a time: two would download the same release twice
 #: and race over its files.
 _FETCH_LOCKS: dict[int, asyncio.Lock] = {}
+
+#: The panel waits on a check, so it gives up long before a download would.
+CHECK_TIMEOUT = aiohttp.ClientTimeout(total=20)
 
 _ACTIONS = ("fetch", "flash", "rollback", "cancel")
 
@@ -131,6 +141,52 @@ async def _refuse_if_upstream_is_self(app: web.Application, upstream: str, dns: 
             "fetch would reach itself instead of PetKit. Your DNS points PetKit's "
             "names here; set 'DNS for upstream lookups' in Setup to a public resolver "
             "(e.g. 1.1.1.1) and try again.")
+
+
+@asynccontextmanager
+async def _petkit(app: web.Application,
+                  timeout: aiohttp.ClientTimeout) -> AsyncIterator[tuple[Any, str]]:
+    """A session to PetKit, and the upstream to use with it.
+
+    Upstream and resolver are proxy mode's (`live_config`), as for every cloud
+    fetch: a LAN that points PetKit's names here needs the same DNS override.
+
+    Raises:
+        CloudRefused: PetKit's name leads back to this add-on.
+    """
+    live = app.get(LIVE_CONFIG) or {}
+    dns = live.get("proxy_dns", "")
+    upstream = resolve_upstream(live.get("proxy_upstream", ""))
+    await _refuse_if_upstream_is_self(app, upstream, dns)
+    connector = aiohttp.TCPConnector(resolver=UpstreamResolver(dns)) if dns else None
+    async with aiohttp.ClientSession(timeout=timeout, connector=connector) as session:
+        yield session, upstream
+
+
+async def api_firmware_check(request: web.Request) -> web.Response:
+    """Ask PetKit which firmware it lists for this device, and keep the answer.
+
+    Nothing is downloaded or offered to the device. A failure leaves the
+    previous answer in place.
+
+    Returns:
+        `{"ok": True, "firmware", "check": firmware_check.view(...)}`, or 502
+        with `error` when PetKit refused or was not reached.
+    """
+    d = _device_or_404(request)
+    try:
+        async with _petkit(request.app, CHECK_TIMEOUT) as (session, upstream):
+            listing = await fetch_firmware_listing(session, upstream, d)
+    except CloudRefused as e:
+        return web.json_response({"error": str(e)}, status=502)
+    except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as e:
+        log.warning("Firmware check for %d failed: %s", d.petkit_id, e or type(e).__name__)
+        return web.json_response({"error": "PetKit could not be reached"}, status=502)
+    if not firmware_check.record(d, listing.get("version")):
+        return web.json_response({"error": "PetKit's answer names no usable version"}, status=502)
+    request.app[REGISTRY].save()
+    return web.json_response({"ok": True, "firmware": d.firmware,
+                              "check": firmware_check.view(d)})
 
 
 async def api_firmware_action(request: web.Request) -> web.Response:
@@ -230,17 +286,8 @@ async def _fetch(app: web.Application, device: Any, say) -> None:
 
 
 async def _download_and_store(app: web.Application, device: Any, say) -> esp32_ota.Release:
-    """The network half of `_fetch`, then the CPU half on a worker thread.
-
-    Upstream and resolver are proxy mode's (`live_config`), as for every cloud
-    fetch: a LAN that points PetKit's names here needs the same DNS override.
-    """
-    live = app.get(LIVE_CONFIG) or {}
-    dns = live.get("proxy_dns", "")
-    upstream = resolve_upstream(live.get("proxy_upstream", ""))
-    await _refuse_if_upstream_is_self(app, upstream, dns)
-    connector = aiohttp.TCPConnector(resolver=UpstreamResolver(dns)) if dns else None
-    async with aiohttp.ClientSession(timeout=FIRMWARE_TIMEOUT, connector=connector) as session:
+    """The network half of `_fetch`, then the CPU half on a worker thread."""
+    async with _petkit(app, FIRMWARE_TIMEOUT) as (session, upstream):
         say("asking PetKit for this model's current firmware...")
         listing = await fetch_firmware_listing(session, upstream, device)
         manifest = esp32_ota.validate_manifest(listing)

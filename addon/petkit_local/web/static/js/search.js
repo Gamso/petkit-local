@@ -175,6 +175,14 @@ function deviceEntries(d) {
       '[data-sec="blepair"]',
     ),
   );
+  out.push(
+    at(
+      'Firmware updates',
+      'Advanced',
+      'version latest upgrade mise a jour',
+      `[data-action="firmware-check"][data-id="${d.id}"]`,
+    ),
+  );
   if (d.logInfo)
     out.push(
       at('Collect debug logs', 'Advanced', 'devrun journaux', '[data-change="set-log-upload"]'),
