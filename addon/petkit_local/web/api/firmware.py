@@ -174,6 +174,12 @@ def _http(dns: str, timeout: aiohttp.ClientTimeout) -> aiohttp.ClientSession:
     return aiohttp.ClientSession(timeout=timeout, connector=connector)
 
 
+def waits_for_device(d: Any) -> bool:
+    """Whether PetKit cannot be asked yet: the device has not said its own words."""
+    return (firmware_check.question(d.config, d.firmware) is None
+            and d.device_type.lower() not in esp32_ota.PATCHABLE_TYPES)
+
+
 async def api_firmware_check(request: web.Request) -> web.Response:
     """Ask PetKit whether it has a newer firmware for this device, and keep the answer.
 
@@ -187,17 +193,16 @@ async def api_firmware_check(request: web.Request) -> web.Response:
 
     Returns:
         `{"ok": True, "firmware", "check": firmware_check.view(...)}`, or 502
-        with `error` when PetKit refused or was not reached, 409 when the device
-        has yet to ask.
+        with `error` when PetKit refused or was not reached, 409 when
+        the device has yet to ask (`waits_for_device`).
     """
     d = _device_or_404(request)
-    question = firmware_check.question(d.config, d.firmware)
-    if question is None and d.device_type.lower() not in esp32_ota.PATCHABLE_TYPES:
+    if waits_for_device(d):
         return web.json_response(
-            {"error": "this device has not looked for an update yet, and PetKit has to be "
-                      "asked in its words. It does so when it starts or every few hours: try "
-                      "again later"},
+            {"error": "Not yet: this device has to look for an update itself first. "
+                      "It does so when it restarts"},
             status=409)
+    question = firmware_check.question(d.config, d.firmware)
     try:
         async with _petkit(request.app, CHECK_TIMEOUT) as (session, upstream):
             listing = (await fetch_newer_firmware(session, upstream, d, question) if question

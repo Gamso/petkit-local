@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Check for updates says what it waits for** (issue #265). A model with a camera has to
+  look for an update by itself once before PetKit can be asked about it. Its page now
+  says so before you press, and that a restart is enough, instead of answering with an
+  error.
+
 ## 2.8.0 — 2026-12-30
 
 ### New

@@ -108,7 +108,13 @@ async def test_petkit_is_not_asked_before_the_device_has(question):
     client, cloud, device, asked = await _setup({"result": {}}, question=question)
     try:
         r = await client.post("/api/devices/100/firmware/check")
-        assert r.status == 409 and "try again later" in (await r.json())["error"]
+        assert r.status == 409 and (await r.json())["error"].startswith("Not yet")
+        page = await (await client.get("/api/devices/100")).json()
+        assert page["firmware_check_waiting"] is True
+        # It asks: from then on so can we.
+        firmware_check.note_question(device.config, QUESTION)
+        page = await (await client.get("/api/devices/100")).json()
+        assert page["firmware_check_waiting"] is False
         assert asked == [] and firmware_check.view(device.config, device.firmware) is None
     finally:
         await client.close()
