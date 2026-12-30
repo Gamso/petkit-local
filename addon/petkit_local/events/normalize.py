@@ -1124,3 +1124,27 @@ def from_ble_drink_record(accessory_id: int, device_type: str, raw_time: int,
         "source": "ble",
         "content_json": json.dumps(content),
     }
+
+
+def from_ble_alert(accessory_id: int, device_type: str, flag: str, since: float,
+                   ended: float | None = None) -> dict:
+    """A Bluetooth fountain's warning beginning, or `ended`, as an `events` row.
+
+    `since` is when it was first seen, and what makes both rows one episode: the
+    ending is folded under the beginning like any device's cleared error.
+    """
+    episode = f"ble{accessory_id}_{flag}_{int(since)}"
+    event_type = codes.BLE_ALERT_START if ended is None else codes.BLE_ALERT_OVER
+    content = {"err": flag, "start_time": int(since)}
+    return {
+        "event_uid": f"{episode}:{event_type}",
+        "related_event": episode,
+        "parent_event": None,
+        "device_id": accessory_id,
+        "device_type": device_type,
+        "event_type": event_type,
+        "event_kind": classify_event_kind(event_type, content, device_type),
+        "ts": float(since if ended is None else ended),
+        "source": "ble",
+        "content_json": json.dumps(content),
+    }

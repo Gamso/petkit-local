@@ -31,7 +31,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
 from petkit_local.devices.ble import (
-    announce_drinks, ctw3_secret_hex, parser_for, store_drink_records,
+    announce_drinks, ctw3_secret_hex, parser_for, record_alerts, store_drink_records,
 )
 from petkit_local.devices.ble.session import Ctw3Session, SessionError, SessionResult
 from petkit_local.events.codes import (
@@ -372,6 +372,8 @@ class DirectReader:
             if values:
                 ble.state.setdefault(section, {}).update(values)
                 ble.last_seen = time.time()
+        await record_alerts(self._event_store, ble, fragment.get("states"), hub=self._hub,
+                            parent_id=ble.link_with or None)
         failed, new = False, 0
         if result.records:
             stored = await store_drink_records(self._event_store, ble, result.records)

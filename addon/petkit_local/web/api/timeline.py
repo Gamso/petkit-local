@@ -21,7 +21,7 @@ from petkit_local.utils.coerce import to_int
 from petkit_local.utils.timeutil import local_day_bounds, local_offset_hours
 from petkit_local.web.api._common import _pet_fields, _pets_by_id
 from petkit_local.web.api.media import _has_media, _session_media_urls
-from petkit_local.web.appkeys import CFG, EVENT_STORE, REGISTRY
+from petkit_local.web.appkeys import BLE_REGISTRY, CFG, EVENT_STORE, REGISTRY
 
 
 async def api_timeline(request: web.Request) -> web.Response:
@@ -75,6 +75,7 @@ async def api_timeline(request: web.Request) -> web.Response:
 
     media_root = request.app[CFG].get("media_root", "")
     reg = request.app[REGISTRY]
+    ble = request.app.get(BLE_REGISTRY)
     # Resolved once for the whole day rather than per card: a household has a
     # handful of pets, and a card carrying a bare `pet_id` is what made the
     # Timeline silent about which cat it was showing.
@@ -82,6 +83,8 @@ async def api_timeline(request: web.Request) -> web.Response:
     payload: list[dict[str, Any]] = []
     for s in filtered:
         dev = reg.get(s.get("device_id"))
+        # A Bluetooth fountain's rows are on its own id, which no device has.
+        named = dev or (ble.get(s.get("device_id")) if ble is not None else None)
         # The codename decides what a numeric code MEANS -- 2 is a cleared
         # fault on a litter box and a completed meal on a feeder -- so it has
         # to reach every label call. The stored row is preferred over the live
@@ -104,7 +107,7 @@ async def api_timeline(request: web.Request) -> web.Response:
         payload.append({
             "kind": s["kind"], "id": s["id"], "related_event": s.get("related_event"),
             "device_id": s.get("device_id"),
-            "device_name": dev.model_name if dev else "",
+            "device_name": named.model_name if named else "",
             "ts": s.get("ts"),
             # What to SHOW. For a visit this is when the pet entered; `ts` is
             # when the closing report reached us, several seconds later.

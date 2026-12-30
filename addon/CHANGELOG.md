@@ -11,6 +11,10 @@
   phone app then asks petkit-local to sync instead of connecting to the fountain. A
   container needs the host's D-Bus socket: DOCS.md, "The server's own Bluetooth". Not
   available in the Home Assistant app yet.
+- **A Bluetooth fountain's warnings are in the Timeline**, like every other device's
+  errors: water low, breakdown, filter to replace, low battery, when each starts and
+  when it is over. The time is that of the reading that saw it. Its cards also name
+  the fountain now.
 - **The panel has a search box** (issue #236), on every page: `Ctrl K` or `/`,
   or the magnifier. It finds a setting, an action or a page by its name, by its
   device ("feeder volume") or by an everyday word, French included ("son",
