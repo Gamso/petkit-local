@@ -20,6 +20,7 @@ import path every caller uses, which is why everything is re-exported.
 from __future__ import annotations
 
 from petkit_local.devices.base import Refused
+from petkit_local.devices.ble.alerts import record_alerts
 from petkit_local.devices.ble.ctw3 import (
     _CTW3_BYTE_FIELDS, _CTW3_CONFIG_FIELDS, _CTW3_INT_FIELDS, _CTW3_MIN_STATUS_LEN,
     _CTW3_MODE_FIELDS, _ctw3_command_for, _decode_ctw3_status, CTW3_CLOCK_EPOCH,
@@ -188,6 +189,7 @@ __all__ = [
     "_iter_ble_frames",
     "_w5_command_for",
     "announce_drinks",
+    "record_alerts",
     "ble_command_for",
     "ble_command_frame",
     "ble_read_frame",

@@ -70,6 +70,7 @@ class Fountain:
         self.mute: set[int] = set()      # commands never answered
         self.split = 0                   # bytes per notification, 0 for whole
         self.offset = 0
+        self.status = bytes(26)
         self.feed = lambda data: None
         self.closed = lambda: None
 
@@ -119,8 +120,8 @@ class Fountain:
         elif cmd == 200:
             reply = bytes([1, 111])
         elif cmd == 210:
-            self.notify(ble_frame(230, 77, bytes(26), BLE_TYPE_REQUEST))
-            reply = bytes(26)
+            self.notify(ble_frame(230, 77, self.status, BLE_TYPE_REQUEST))
+            reply = self.status
         elif cmd == 212:
             reply = b"\x01" + len(self.memory).to_bytes(4, "big")
         self.notify(ble_frame(cmd, seq, reply, 2))
@@ -206,6 +207,13 @@ async def test_the_session_asks_what_petkits_app_asks_in_its_order(rig):
     assert setting == (32).to_bytes(4, "big") + (158).to_bytes(4, "big")
     # A pushed status is acknowledged, or the fountain goes on repeating it.
     assert (230, 2, b"\x01") in rig.fountain.sent
+
+
+async def test_a_warning_in_the_status_reaches_the_timeline(rig):
+    rig.fountain.status = bytes(6) + b"\x01" + bytes(19)       # water low
+    assert await rig.reader.read(rig.ble) and await rig.reader.read(rig.ble)
+    rows = await rig.store.query_timeline(device_id=CTW3_ID, limit=10)
+    assert [r["event_type"] for r in rows] == [codes.BLE_ALERT_START]
 
 
 async def test_no_drink_waiting_starts_no_stream(rig):

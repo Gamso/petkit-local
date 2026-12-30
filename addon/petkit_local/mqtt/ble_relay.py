@@ -40,7 +40,7 @@ from typing import TYPE_CHECKING
 from petkit_local.devices.ble import (
     CMD_DEVICE_STATUS, CMD_GET_CONFIG, CMD_GET_STATE, CMD_STREAM_END, CTW3_RECORD_LEN,
     HistoryFrames, announce_drinks, ble_command_frame, ble_read_frame, history_cursor,
-    parse_ctw3_history, parser_for, store_drink_records,
+    parse_ctw3_history, parser_for, record_alerts, store_drink_records,
 )
 from petkit_local.devices.ble.framing import _iter_ble_frames
 from petkit_local.events.codes import (
@@ -765,6 +765,8 @@ class BLERelay:
             for section, vals in fragment.items():
                 ble_dev.state.setdefault(section, {}).update(vals)
             ble_dev.last_seen = time.time()
+            await record_alerts(self._event_store, ble_dev, fragment.get("states"),
+                                hub=self._hub, parent_id=device.petkit_id)
             self._ble_registry.mark_dirty()
             log.info("Decoded %s (id=%d) from parent %d: %s",
                      ble_dev.ble_type.upper(), ble_dev.petkit_id,

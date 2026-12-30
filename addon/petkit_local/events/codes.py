@@ -24,8 +24,9 @@ NS8 `BLE_OPCODES`       -- the `cmd` of a frame relayed to or from a BLE
                            fountain. Not an event code at all; listed here
                            because what we send an accessory is protocol too.
 NS9 `BLE_RECORD_EVENTS` -- the `event_type` WE give a row built from an
-                           accessory's own history records (a CTW3's drinks).
-                           Never on any wire: the record carries no code, so
+                           accessory's own history records (a CTW3's drinks) or
+                           from a warning in its status.
+                           Never on any wire: neither carries a code, so
                            the name is ours, and `ble_` keeps it clear of NS3.
 
 Where the two evidence sources disagree
@@ -2076,9 +2077,27 @@ FEEDER_CAMERA_ERROR_FLAGS: dict[str, str] = {
     "serial": "Serial communication fault",
 }
 
+#: The warnings in a Bluetooth fountain's status block, as `devices/ble/ctw3.py`
+#: then `w5.py` name them. Bytes of a status, not an `err{}` object, but they are
+#: read the same way: a name that is raised or not. What a breakdown covers is
+#: said nowhere.
+BLE_FOUNTAIN_ALERT_FLAGS: dict[str, str] = {
+    "lackWarning": "Water low",
+    "breakdownWarning": "Breakdown",
+    "filterWarning": "Filter to replace",
+    "lowBattery": "Low battery",
+    "warningWaterMissing": "Water low",
+    "warningBreakdown": "Breakdown",
+    "warningFilter": "Filter to replace",
+}
+
+#: The fountains that send them, always through somebody else's Bluetooth.
+FOUNTAIN_BLE = FOUNTAIN - FOUNTAIN_NEXT_GEN
+
 ERROR_FLAGS: tuple[tuple[frozenset[str], dict[str, str]], ...] = (
     (FEEDER_CAMERA, FEEDER_CAMERA_ERROR_FLAGS),
     (FOUNTAIN_NEXT_GEN, FOUNTAIN_W7H_ERROR_FLAGS),
+    (FOUNTAIN_BLE, BLE_FOUNTAIN_ALERT_FLAGS),
 )
 
 
@@ -2133,6 +2152,9 @@ class FaultHelp:
 
 _RESTART = "Restart the device. If the fault comes back, unplug it for a minute."
 _POWER = "Check the power adapter and its cable."
+_REFILL = FaultHelp(advice="Refill the fountain.")
+_PUMP = FaultHelp(advice="Unplug the fountain, clean the pump, then plug it back in.")
+_FILTER = FaultHelp(advice="Replace the filter, then press Reset Filter.")
 
 #: Which part a litter box's Hall sensors watch, only where somebody saw it. On
 #: a Pura Max (t4) hallT is the side cover (a Pura Max 2, and
@@ -2177,6 +2199,12 @@ FAULT_HELP: tuple[tuple[frozenset[str], dict[str, FaultHelp]], ...] = (
         "tankDF": FaultHelp(advice="Empty the waste tank."),
         # The one fault only a command clears: see `cycM` in the table above.
         "cycM": FaultHelp(advice="Press Reset Circulation Pump."),
+    }),
+    (FOUNTAIN_BLE, {
+        "lackWarning": _REFILL, "warningWaterMissing": _REFILL,
+        "breakdownWarning": _PUMP, "warningBreakdown": _PUMP,
+        "filterWarning": _FILTER, "warningFilter": _FILTER,
+        "lowBattery": FaultHelp(advice="Plug the fountain in to charge it."),
     }),
 )
 
@@ -2636,6 +2664,9 @@ CTW3_BATTERY_RANGES_GRADE = INFERRED
 
 #: The name a CTW3 drink record is stored under.
 BLE_DRINK_EVENT = "ble_drink"
+#: A warning seen raised in a Bluetooth fountain's status, then seen gone.
+BLE_ALERT_START = "ble_alert_start"
+BLE_ALERT_OVER = "ble_alert_over"
 
 BLE_RECORD_EVENTS: dict[str, EventCode] = {
     BLE_DRINK_EVENT: EventCode(
@@ -2650,6 +2681,16 @@ BLE_RECORD_EVENTS: dict[str, EventCode] = {
              "meaning as a DRINK is the app's drink-record screen's, not a "
              "firmware's. Not yet seen from a real fountain. Timed from its "
              "own content (event_start/event_end), so no start row opens it."),
+    BLE_ALERT_START: EventCode(
+        kind=KIND_ERROR, label="Error", grade=INFERRED, anchor=True,
+        role=ROLE_ERROR_START, families=FOUNTAIN_BLE,
+        note="Ours: the fountain only shows a flag in its status. Its content's "
+             "`err` is that flag's name (BLE_FOUNTAIN_ALERT_FLAGS), its time the "
+             "reading that first carried it."),
+    BLE_ALERT_OVER: EventCode(
+        kind=KIND_ERROR, label="Error cleared", grade=INFERRED,
+        role=ROLE_ERROR_OVER, families=FOUNTAIN_BLE,
+        note="Ours, as BLE_ALERT_START: the first reading without the flag."),
 }
 
 
