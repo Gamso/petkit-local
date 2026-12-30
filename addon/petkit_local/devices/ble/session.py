@@ -20,6 +20,7 @@ caller knows when the records are safely stored.
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -36,6 +37,8 @@ from petkit_local.devices.ble.framing import (
 from petkit_local.events.codes import (
     BLE_HISTORY_DATA, CTW3_HISTORY_CHUNK_BYTES, CTW3_SESSION_STEPS, CTW3_STREAM_BATCH,
 )
+
+log = logging.getLogger(__name__)
 
 #: Longer than anything a fountain sends: a length past it is noise, not a
 #: frame to wait for.
@@ -276,6 +279,11 @@ class Ctw3Session:
                 records, rejected = decode_ctw3_records(batch[index])
                 self.result.records += records
                 self.result.rejected += rejected
+                if rejected:
+                    # Bare times and lengths, and the only trace a drink the
+                    # clock dated impossibly will ever leave.
+                    log.warning("CTW3 history: %d records with an impossible time or length "
+                                "left out of %s", rejected, batch[index].hex())
                 self.result.received += len(batch[index])
             batch.clear()
 

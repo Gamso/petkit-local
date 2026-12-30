@@ -380,6 +380,8 @@ class DirectReader:
             changed = changed or stored.cursor_moved
             announce_drinks(self._hub, ble, stored, parent_id=ble.link_with or None,
                             source=SOURCE_SERVER_BLE)
+        log.info("%s: read over the server's Bluetooth: %d bytes of history waiting, "
+                 "%d drinks read, %d new", name, result.pending, len(result.records), new)
         if changed:
             self._registry.mark_dirty()
         if self._ha_publisher is not None and changed:

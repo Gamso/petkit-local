@@ -213,6 +213,16 @@ async def test_no_drink_waiting_starts_no_stream(rig):
     assert 80 not in [cmd for cmd, _, _ in rig.fountain.sent]
 
 
+async def test_a_drink_with_an_impossible_time_is_said_in_the_log(rig, caplog):
+    bad = (5).to_bytes(4, "big") + (20).to_bytes(2, "big")      # January 2000
+    rig.fountain.memory = _records(1) + bad
+    with caplog.at_level(logging.INFO):
+        assert await rig.reader.read(rig.ble)
+    assert len(await _drinks(rig)) == 1
+    assert "1 records with an impossible time" in caplog.text and bad.hex() in caplog.text
+    assert "12 bytes of history waiting, 1 drinks read, 1 new" in caplog.text
+
+
 async def test_a_history_of_one_chunk_is_left_on_the_fountain(rig):
     rig.fountain.memory = _records(85)
     assert await rig.reader.read(rig.ble)
