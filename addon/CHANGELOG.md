@@ -4,6 +4,13 @@
 
 ### New
 
+- **petkit-local can read an EverSweet Max (CTW3) with the server's own Bluetooth**
+  (issue #254): its drinks, status and firmware arrive every 30 minutes with no
+  phone near it. Off by default: **Settings**, **Server Bluetooth** on the fountain's
+  page. Turning it on fetches the pairing secret from PetKit if none is held. The
+  phone app then asks petkit-local to sync instead of connecting to the fountain. A
+  container needs the host's D-Bus socket: DOCS.md, "The server's own Bluetooth". Not
+  available in the Home Assistant app yet.
 - **The panel has a search box** (issue #236), on every page: `Ctrl K` or `/`,
   or the magnifier. It finds a setting, an action or a page by its name, by its
   device ("feeder volume") or by an everyday word, French included ("son",

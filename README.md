@@ -14,7 +14,7 @@
 > - **An API for the [Android app](https://github.com/Gamso/petkit-local-android)**, with push
 >   notifications.
 > - **Bluetooth accessories through their parent**: CTW3 and W5 fountains and the Pura Air K3; a
->   CTW3's drink history is synced by the phone.
+>   CTW3's drink history is synced by the phone, or read by the server's own Bluetooth.
 > - **Cameras**: live view and two-way talk, camera moves, and facial recognition with your own
 >   photos.
 > - **Upstream pull requests merged or adapted** (numbered as in alex-so-3's repository): #26,

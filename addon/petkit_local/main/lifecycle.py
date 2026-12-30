@@ -21,6 +21,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from petkit_local.app_api import appkeys as app_keys
 from petkit_local.app_api.server import create_app_api
+from petkit_local.ble_direct import DirectReader
 from petkit_local.devices.liveness import offline_watchdog
 from petkit_local.devices.state_parsers import reports_used_times
 from petkit_local.events import codes
@@ -169,7 +170,8 @@ async def _seed_feed_state(registry: Any, event_store: Any) -> None:
                  device.device_type, device.petkit_id, len(feeds))
 
 
-async def _start_app_api(services: Services, app_instance: web.Application) -> None:
+async def _start_app_api(services: Services, app_instance: web.Application,
+                         ble_direct: DirectReader | None = None) -> None:
     """Serve the phone app API (`app_api/`) on `app_port`.
 
     Its own application on its own port, so a reverse proxy pointed here
@@ -191,7 +193,8 @@ async def _start_app_api(services: Services, app_instance: web.Application) -> N
                          # The dict the device API reads per request, so a
                          # setting the phone changes applies at once.
                          live_config=services.app_config,
-                         settings_path=str(config.overrides_path))
+                         settings_path=str(config.overrides_path),
+                         ble_direct=ble_direct)
     runner = web.AppRunner(app, shutdown_timeout=SHUTDOWN_DRAIN)
     await runner.setup()
     try:
@@ -318,6 +321,9 @@ async def start_background(services: Services, app_instance: web.Application) ->
     panel[panel_keys.GO2RTC] = go2rtc
     if services.notifier is not None:
         panel[panel_keys.NOTIFIER] = services.notifier
+    # The server's own Bluetooth: idle until an accessory is switched to it.
+    ble_direct = DirectReader(ble_registry, event_store, hub=hub, ha_publisher=ha_publisher)
+    panel[panel_keys.BLE_DIRECT] = ble_direct
 
     # Local S3/OSS bucket — accepts uploads from the device's cloud
     # process. Raw uploads (AES-encrypted, cryptically named) land in a
@@ -386,6 +392,7 @@ async def start_background(services: Services, app_instance: web.Application) ->
     # feeder has none to react to (see `poll_ble_loop`).
     if mqtt_bridge is not None:
         _spawn(app_instance, "ble-poll", mqtt_bridge.poll_ble_loop())
+    _spawn(app_instance, "ble-direct", ble_direct.run())
 
     sweeper = RetentionSweeper(event_store, retention_config,
                                log_root=config.device_log_dir,
@@ -454,7 +461,7 @@ async def start_background(services: Services, app_instance: web.Application) ->
     log.info("Web panel on port %d%s", config.web_port,
              " (HA Ingress)" if services.ha_addon else "")
 
-    await _start_app_api(services, app_instance)
+    await _start_app_api(services, app_instance, ble_direct)
     # Phone notifications. It only listens to the hub, and only ever calls the
     # push endpoints the phones registered.
     if services.notifier is not None:

@@ -12,7 +12,8 @@ report a new one upward.
 
 The split is by what differs: `framing.py` is the frame both fountain families
 share, `w5.py` and `ctw3.py` are the DATA layout inside it that they do not,
-and `registry.py` is the accessories themselves and the store holding them.
+`session.py` is PetKit's whole conversation with a CTW3 over a direct link, and
+`registry.py` is the accessories themselves and the store holding them.
 What is left here is what has to choose between the two families — and the one
 import path every caller uses, which is why everything is re-exported.
 """

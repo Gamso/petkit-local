@@ -22,6 +22,8 @@ dependencies = [
     "aiosqlite>=0.22.1",
     "Jinja2>=3.1.6",
     "aiohttp-jinja2>=1.6",
+    # The server's own Bluetooth (`ble_direct.py`), over BlueZ: Linux alone.
+    "bleak>=3.1.0; sys_platform == 'linux'",
 ]
 
 [project.optional-dependencies]

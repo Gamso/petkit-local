@@ -15,8 +15,10 @@ from typing import TYPE_CHECKING, Any
 import aiohttp
 from aiohttp import web
 
+from petkit_local.ble_direct import supports_direct
 from petkit_local.devices.ble import (
-    BLE_TYPES, CLOUD_BINDING_ENDPOINTS, cloud_bindings, normalize_mac, relay_blocker,
+    BLE_TYPES, CLOUD_BINDING_ENDPOINTS, cloud_bindings, ctw3_secret_hex, normalize_mac,
+    relay_blocker,
 )
 from petkit_local.ha.command_router import build_ble_command
 from petkit_local.ha.commands import PROPERTY_SET_SUFFIX, Refused, make_mqtt_property_set
@@ -27,9 +29,12 @@ from petkit_local.utils.coerce import to_int
 from petkit_local.utils.dicts import dig_path
 from petkit_local.web.api._common import _cloud_upstream, _json_body, _path_id
 from petkit_local.web.api.devices import ModelChoiceRefused, model_view, parse_model_choice
-from petkit_local.web.appkeys import BLE_REGISTRY, BRIDGE, HA_PUBLISHER, HUB, REGISTRY
+from petkit_local.web.appkeys import (
+    BLE_DIRECT, BLE_REGISTRY, BRIDGE, HA_PUBLISHER, HUB, REGISTRY,
+)
 
 if TYPE_CHECKING:
+    from petkit_local.ble_direct import DirectReader
     from petkit_local.devices.ble import BLEDevice, BLERegistry
     from petkit_local.devices.registry import DeviceRegistry
 
@@ -69,7 +74,14 @@ def _next_accessory_id(reg: DeviceRegistry, ble: BLERegistry) -> int:
     return candidate
 
 
-def _ble_view(dev: BLEDevice, reg: DeviceRegistry | None = None) -> dict[str, Any]:
+def _ble_views(request: web.Request) -> list[dict[str, Any]]:
+    """Every accessory as the panel shows it."""
+    return [_ble_view(d, request.app[REGISTRY], request.app.get(BLE_DIRECT))
+            for d in request.app[BLE_REGISTRY].all()]
+
+
+def _ble_view(dev: BLEDevice, reg: DeviceRegistry | None = None,
+              direct: DirectReader | None = None) -> dict[str, Any]:
     """One accessory as the panel shows it: identity, wire entry, and its state.
 
     Carries the same `entities` block a real device's detail does — resolved
@@ -114,6 +126,11 @@ def _ble_view(dev: BLEDevice, reg: DeviceRegistry | None = None) -> dict[str, An
         # A parent the ESP32 firmware job can put on the local broker: the
         # one fix for "talks HTTP" there is, so the row points at it.
         "parent_firmware_job": bool(parent and parent.device_type in PATCHABLE_TYPES),
+        # The server's own Bluetooth (`ble_direct.py`): whether this kind can be
+        # read that way, whether the owner asked for it, and how it is going.
+        "direct_supported": supports_direct(dev),
+        "direct": dev.direct,
+        "direct_status": direct.status(dev).view() if direct and dev.direct else None,
         # A reading, and any frame at all. A fountain that answers its link-up
         # but has never reported is the case the second one exists for.
         "last_seen": dev.last_seen,
@@ -320,7 +337,37 @@ async def api_ble_accessories(request: web.Request) -> web.Response:
         )
         await _announce_pairing(request, ble.get(petkit_id))
 
-    return web.json_response({"accessories": [_ble_view(d, reg) for d in ble.all()]})
+    return web.json_response({"accessories": _ble_views(request)})
+
+
+async def _fetch_secret(request: web.Request, dev: BLEDevice) -> str:
+    """Ask PetKit's account for this accessory's pairing secret, and keep it.
+
+    One request as the parent, for the one thing the server's own Bluetooth
+    cannot do without. Only ever on the owner's press: turning that Bluetooth
+    on, or Read now. Nothing else of the pairing is touched.
+
+    Returns:
+        "" when a secret was stored, else why not, worded for the owner.
+    """
+    parent = request.app[REGISTRY].get(dev.link_with) if dev.link_with else None
+    if parent is None:
+        return "no device relays this accessory, so PetKit cannot be asked for its secret"
+    try:
+        async with aiohttp.ClientSession(timeout=CLOUD_TIMEOUT) as session:
+            payload = await fetch_as_device(
+                session, _cloud_upstream(request), parent, "dev_ble_device")
+    except CloudRefused as e:
+        return f"PetKit refused to give the pairing secret: {e}"
+    except (aiohttp.ClientError, TimeoutError, OSError) as e:
+        return f"PetKit could not be reached for the pairing secret: {e or type(e).__name__}"
+    for fields in cloud_bindings("dev_ble_device", payload, parent.petkit_id):
+        if fields["petkit_id"] == dev.petkit_id and ctw3_secret_hex(fields.get("secret")):
+            dev.secret = fields["secret"]
+            request.app[BLE_REGISTRY].save()
+            log.info("BLE %d: pairing secret fetched from PetKit", dev.petkit_id)
+            return ""
+    return "PetKit's account does not list this accessory under the device relaying it"
 
 
 async def _announce_pairing(request: web.Request, dev: BLEDevice | None) -> None:
@@ -430,7 +477,7 @@ async def api_ble_import(request: web.Request) -> web.Response:
     return web.json_response({
         "imported": len(paired),
         "results": results,
-        "accessories": [_ble_view(d, reg) for d in ble.all()],
+        "accessories": _ble_views(request),
     })
 
 
@@ -540,6 +587,10 @@ async def api_ble_poll(request: web.Request) -> web.Response:
     happens on a timer up to `interval` seconds away. When the scan type is a
     guess, "has it ever answered" is the only question, and waiting four
     minutes to ask it is not a workflow.
+
+    An accessory switched to the server's own Bluetooth is read over that
+    instead, parent or no parent; the answer comes when the radio is done, so
+    this only says it was asked.
     """
     ble = request.app[BLE_REGISTRY]
     reg = request.app[REGISTRY]
@@ -557,6 +608,16 @@ async def api_ble_poll(request: web.Request) -> web.Response:
             {"error": f"a {dev.model_name} has nothing to read on its own: "
                       f"it reports inside its parent's state, on the parent's schedule"},
             status=409)
+    direct = request.app.get(BLE_DIRECT)
+    if dev.direct and direct is not None:
+        if (ctw3_secret_hex(dev.secret) is None
+                or direct.status(dev).error_code == "secret_refused"):
+            problem = await _fetch_secret(request, dev)
+            if problem:
+                return web.json_response({"error": problem}, status=502)
+        direct.request(dev)
+        hub.record_command(dev.petkit_id, "ble", "read now (server Bluetooth)")
+        return web.json_response({"ok": True, "via": "bluetooth"})
     parent = reg.get(dev.link_with) if dev.link_with else None
     blocker = relay_blocker(dev, parent)
     if blocker:
@@ -604,6 +665,12 @@ def _ble_edits(dev: BLEDevice, body: dict[str, Any], reg: DeviceRegistry,
             if value is None or value < 0:
                 raise ValueError(f"{label} must be a whole number, 0 for the default")
             wanted[key] = value
+    if "direct" in body:
+        if type(body["direct"]) is not bool:
+            raise ValueError("direct must be true or false")
+        if body["direct"] and not supports_direct(dev):
+            raise ValueError(f"a {dev.model_name} cannot be read over the server's Bluetooth")
+        wanted["direct"] = body["direct"]
     return {k: v for k, v in wanted.items() if getattr(dev, k) != v}
 
 
@@ -616,11 +683,13 @@ async def api_ble_edit(request: web.Request) -> web.Response:
     """Change a paired accessory: who relays it, and how it is reached and read.
 
     POST body: any of `{link_with, mac, secret, serial_number, poll_seconds,
-    scan_type}` (`_ble_edits`). Not its model, which decides its entities, nor
+    scan_type, direct}` (`_ble_edits`). Not its model, which decides its entities, nor
     its id, which is its Home Assistant identity: those take a new pairing.
 
     Nothing is changed unless every value is good. Answers the same
-    `{"accessories": [...]}` as pairing does.
+    `{"accessories": [...]}` as pairing does, and `secret_error` when the
+    server's Bluetooth was turned on for an accessory whose pairing secret is
+    not held and could not be fetched.
     """
     ble = request.app[BLE_REGISTRY]
     reg = request.app[REGISTRY]
@@ -637,12 +706,19 @@ async def api_ble_edit(request: web.Request) -> web.Response:
     except ValueError as e:
         return web.json_response({"error": str(e)}, status=400)
 
+    secret_error = ""
     if edits:
         old_parent = dev.link_with
         for key, value in edits.items():
             setattr(dev, key, value)
         ble.save()
         log.info("BLE %d: %s changed by the owner", dev.petkit_id, ", ".join(sorted(edits)))
+        if edits.get("direct") and ctw3_secret_hex(dev.secret) is None:
+            secret_error = await _fetch_secret(request, dev)
+        direct = request.app.get(BLE_DIRECT)
+        if direct is not None and dev.direct and {"direct", "mac", "secret"} & edits.keys():
+            # Tried at once: the owner is waiting to see whether it works.
+            direct.request(dev)
         if "link_with" in edits and old_parent:
             # The parent it leaves goes on scanning for it until it is told.
             if dev.ble_type == "k3":
@@ -655,7 +731,8 @@ async def api_ble_edit(request: web.Request) -> web.Response:
             publisher = request.app.get(HA_PUBLISHER)
             if publisher is not None:
                 await publisher.publish_ble_discovery(dev)
-    return web.json_response({"accessories": [_ble_view(d, reg) for d in ble.all()]})
+    return web.json_response({"accessories": _ble_views(request),
+                              **({"secret_error": secret_error} if secret_error else {})})
 
 
 async def api_ble_delete(request: web.Request) -> web.Response:
@@ -684,6 +761,6 @@ async def api_ble_delete(request: web.Request) -> web.Response:
         await _nudge_relay_list(request, parent_id)
     return web.json_response({
         "ok": True,
-        "accessories": [_ble_view(d, request.app[REGISTRY]) for d in ble.all()],
+        "accessories": _ble_views(request),
         "note": "Home Assistant keeps the entities until you delete the device there.",
     })

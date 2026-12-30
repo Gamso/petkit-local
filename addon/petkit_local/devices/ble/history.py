@@ -1,12 +1,13 @@
 """A CTW3's drink records, stored: the one path every source of them shares.
 
-Records reach petkit-local two ways. The parent's relay forwards a history
+Records reach petkit-local three ways. The parent's relay forwards a history
 stream when one comes (`mqtt/ble_relay.py`), which in practice it does not:
 the relay passes reads only, and the 212 that starts the history needs a
 DIRECT phone-to-fountain link (#140). So the phone app runs that sync itself
-and uploads what it read (`app_api/handlers/accessories.py`, #141).
+and uploads what it read (`app_api/handlers/accessories.py`, #141). A server
+with a Bluetooth adapter in range runs it over its own (`ble_direct.py`).
 
-Both go through `store_drink_records`, so a record seen by both is stored
+All go through `store_drink_records`, so a record seen twice is stored
 once: the row is built by `ingest.from_ble_drink_record` from the fountain's
 own `workTime`, which is the record's only identity, and its uid follows from
 it. The accessory's `history["cursor"]` moves the same way from either side.

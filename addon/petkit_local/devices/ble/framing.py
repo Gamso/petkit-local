@@ -49,9 +49,10 @@ BLE_FRAME_HEADER_LEN = 8
 BLE_STREAM_HEADER = bytes([0xFA, 0xFC, 0xFE])
 BLE_STREAM_HEADER_LEN = 9
 
-#: The `type` byte: 1 request, 2 response, 3 request wanting no answer. We only
-#: ever send the first.
+#: The `type` byte: 1 request, 2 response, 3 request wanting no answer. Through
+#: a relay we only ever send the first; a direct session answers with the second.
 BLE_TYPE_REQUEST = 0x01
+BLE_TYPE_RESPONSE = 0x02
 
 # The commands, in the one numbering that runs in both directions. `cmd` and
 # the opcode inside the frame are THE SAME NUMBER — 220 is 0xDC — which is
@@ -70,11 +71,16 @@ CMD_DEVICE_STATUS = 230     # status the accessory pushes unasked
 CMD_SYNC_HISTORY = 212      # CTW3: "send me your drink history"
 CMD_GET_LIGHT_SCHEDULE = 215  # CTW3: the light's schedule
 CMD_GET_DND_SCHEDULE = 216  # CTW3: the do-not-disturb schedule
-CMD_STREAM_SETTING = 80     # starts the history stream; never sent here
-CMD_STREAM_CHECK = 67       # "which packets arrived?"; never answered here
+# The rest is a direct session's alone (`session.py`): no relay passes them.
+CMD_GET_DEVICE_ID = 213     # wakes it, and works before the 86
+CMD_SECURITY_CHECK = 86     # the pairing secret
+CMD_SYNC_TIME = 84          # the fountain's clock
+CMD_GET_VERSION = 200       # hardware and firmware
+CMD_STREAM_SETTING = 80     # starts the history stream
+CMD_STREAM_CHECK = 67       # "which packets arrived?"
 CMD_STREAM_DATA = 68        # history records, in a stream frame
 CMD_STREAM_DATA_82 = 82     # the same, by a branch the app does not tell apart
-CMD_STREAM_END = 69         # "that was all"; never answered here
+CMD_STREAM_END = 69         # "that was all"; the answer empties the history
 
 #: The WRITES we know how to build a frame for. Anything else is refused
 #: rather than sent as a frame whose length or payload we would be inventing.
@@ -187,6 +193,17 @@ def _iter_ble_frames(content: Any) -> Iterator[tuple[Any, bytes]]:
 # reset both intervals as a side effect of changing the brightness.
 
 
+def ble_frame(cmd: int, seq: int, payload: bytes, kind: int = BLE_TYPE_REQUEST) -> bytes:
+    """One command frame as the accessory reads it, before any encoding.
+
+    `FA FC FD | cmd | type | seq | len_lo | len_hi | payload | FB`. `seq` wraps
+    at a byte; a response (`kind` 2) echoes the sequence of what it answers.
+    """
+    return bytes([*BLE_FRAME_HEADER, cmd & 0xFF, kind & 0xFF, seq & 0xFF,
+                  len(payload) & 0xFF, (len(payload) >> 8) & 0xFF,
+                  *payload, BLE_FRAME_TRAILER])
+
+
 def build_ble_frame(cmd: int, seq: int, payload: bytes) -> str:
     """One outbound BLE frame, encoded the way `thing/service/ble` carries it.
 
@@ -198,10 +215,7 @@ def build_ble_frame(cmd: int, seq: int, payload: bytes) -> str:
     is a sequence number and sending a constant would be the kind of detail
     that works until it does not.
     """
-    body = bytes([*BLE_FRAME_HEADER, cmd & 0xFF, BLE_TYPE_REQUEST, seq & 0xFF,
-                  len(payload) & 0xFF, (len(payload) >> 8) & 0xFF,
-                  *payload, BLE_FRAME_TRAILER])
-    return urllib.parse.quote(base64.b64encode(body).decode())
+    return urllib.parse.quote(base64.b64encode(ble_frame(cmd, seq, payload)).decode())
 
 
 def ble_command_frame(cmd: int, seq: int, payload: bytes) -> str | None:

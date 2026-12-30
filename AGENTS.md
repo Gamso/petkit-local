@@ -124,6 +124,12 @@ Two rules about placement that the map does not make obvious:
   rewritten to — the request it would otherwise send PetKit's storage itself. A pet imports under a NEW local id with PetKit's id bound as a `device_pet_ids_json` alias,
   because that foreign id is what a box matching against cloud-cached faces actually reports
   (`resolve_pet_ref`); `bind_pet_ref` then names the history retroactively.
+- **A CTW3 is read by ONE Bluetooth at a time, and the answer to its 69 erases its history.**
+  With `BLEDevice.direct` on, the server reads it (`ble_direct.py`) and `ble-sync` gives the phone no
+  secret, so it asks `/sync` instead of connecting. `session.py` answers a 69 only for a history longer
+  than one chunk (`codes.CTW3_HISTORY_CHUNK_BYTES`), and only after the records are in the store.
+  Turning the switch on is the press that may ask PetKit for the pairing secret; the reading loop
+  never does.
 - **An ESP32 is offered firmware only while a job armed in the panel says so.** `dev_ota_check`
   answers "no update" otherwise, exactly as before (`http/handlers/ota.py`), and the only firmware
   it ever names is a release stored by `patchers/esp32_ota.py`: PetKit's own image fetched on a

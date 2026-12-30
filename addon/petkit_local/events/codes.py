@@ -2245,11 +2245,14 @@ class BleOpcode:
 
 BLE_OPCODES: dict[int, BleOpcode] = {
     # -- the direct-link session's opening. PetKit's app sends these over its
-    # OWN GATT link before it asks a CTW3 for anything else; none is sent from
-    # here, and a parent's relay passes neither (#140: 84 and 86 went
-    # unanswered through a T4, 2026-11-21, where 210/211/215/216 came back).
-    # The phone app runs them (#141), and the app API hands it what 86 needs
-    # (`GET /app/v1/accessories/{id}/ble-sync`).
+    # OWN GATT link before it asks a CTW3 for anything else, and a parent's
+    # relay passes neither (#140: 84 and 86 went unanswered through a T4,
+    # 2026-11-21, where 210/211/215/216 came back). So `send`, which is about
+    # the relay, stays empty on them. The phone app runs them (#141), and the
+    # app API hands it what 86 needs (`GET /app/v1/accessories/{id}/ble-sync`);
+    # the server runs them over its own adapter (`devices/ble/session.py`).
+    # A CTW3 on firmware 1.111 answered 213, 86, 200, 210, 211 and 212 to a
+    # Linux host's adapter on 2026-12-30.
     84: BleOpcode(
         name="sync_time", label="Set clock", direction=BLE_BOTH_WAYS,
         grade=INFERRED,
@@ -2262,7 +2265,7 @@ BLE_OPCODES: dict[int, BleOpcode] = {
              "is false), then the zone as whole hours + 12. A reply whose byte "
              "0 is not 1 is a failure. The epoch is why a record's `workTime` "
              "counts from 2000 (`devices/ble/ctw3.py::CTW3_CLOCK_EPOCH`). Silent "
-             "through a T4's relay (#140); sent by the phone app only."),
+             "through a T4's relay (#140); sent over a direct link only."),
     86: BleOpcode(
         name="security_check", label="Security check", direction=BLE_BOTH_WAYS,
         grade=INFERRED,
@@ -2275,7 +2278,7 @@ BLE_OPCODES: dict[int, BleOpcode] = {
              "`devices/ble/ctw3.py::ctw3_secret_hex` hands the phone app. A reply "
              "whose byte 0 is not 1 is a failure. The secret is the one "
              "`dev_ble_device` hands the parent, held in `ble_devices.json`. "
-             "Silent through a T4's relay (#140); sent by the phone app only."),
+             "Silent through a T4's relay (#140); sent over a direct link only."),
     200: BleOpcode(
         name="get_version", label="Get firmware version", direction=BLE_BOTH_WAYS,
         grade=INFERRED,
@@ -2283,8 +2286,9 @@ BLE_OPCODES: dict[int, BleOpcode] = {
                "parsers.py (both direct GATT), which agree; the app's session "
                "sends it between the 84 and the 201 (#140)",
         note="An empty request. The reply: byte 0 the hardware revision, byte 1 "
-             "the firmware, shown as \"1.111\" (`BLEDevice.firmware`). Sent by the "
-             "phone app only, which uploads the pair with the drinks (#232)."),
+             "the firmware, shown as \"1.111\" (`BLEDevice.firmware`). Sent over a "
+             "direct link only; the phone app uploads the pair with the drinks "
+             "(#232)."),
     210: BleOpcode(
         name="get_state", label="Get state", direction=BLE_BOTH_WAYS,
         grade=INFERRED, send=BLE_SEND_READ,
@@ -2318,6 +2322,14 @@ BLE_OPCODES: dict[int, BleOpcode] = {
              "one frame and nothing after it (CTW3BleApiUtils.bleControlDevice "
              "@0x0027-0x009a posts getBleMsgList().get(0) to ble/controlDevice), "
              "so that is all we send too. Never yet seen answered."),
+    213: BleOpcode(
+        name="get_device_id", label="Get device id", direction=BLE_BOTH_WAYS,
+        grade=INFERRED,
+        source="PetKit app 13.8.1 (the session's first command); "
+               "sakirsek/petkit-eversweet-ble-gateway docs/protocol.md",
+        note="An empty request, the one answered before the 86. The reply is the "
+             "accessory's id and serial, which nothing here reads: it is sent "
+             "to wake the fountain. Direct link only."),
     215: BleOpcode(
         name="get_light_schedule", label="Get light schedule",
         direction=BLE_BOTH_WAYS, grade=INFERRED, send=BLE_SEND_READ,
@@ -2378,12 +2390,11 @@ BLE_OPCODES: dict[int, BleOpcode] = {
              "210 plus the 12-byte settings block."),
     # -- the history stream. Everything below a 212 reply, as PetKit's app
     # runs it over a DIRECT link (`PetkitBleClient.onReceiveCustomData`,
-    # `BaseDataConvertor`, app 13.8.1). None of it is sent from here: the
+    # `BaseDataConvertor`, app 13.8.1). None of it is sent through a RELAY: the
     # stream setting carries the GATT MTU of a link we are not party to, and
     # both acknowledgements echo a sequence byte a relayed frame has never
-    # been seen to carry (the parent strips the header -- see 252). The rows
-    # exist so a frame that DOES arrive is named, and so a capture can finish
-    # what is graded here.
+    # been seen to carry (the parent strips the header -- see 252). Over the
+    # server's own link all of it is ours to say (`devices/ble/session.py`).
     67: BleOpcode(
         name="stream_check", label="History check", direction=BLE_BOTH_WAYS,
         grade=INFERRED,
@@ -2394,7 +2405,9 @@ BLE_OPCODES: dict[int, BleOpcode] = {
              "4-byte big-endian bitmap: bit 31-i set for each packet index i "
              "(0-31) it holds. A batch with none missing below its "
              "`totalNumber` is parsed then; otherwise the bitmap asks for the "
-             "rest. Not answered here."),
+             "rest. The accessory sends one `CTW3_HISTORY_CHUNK_BYTES` chunk and "
+             "repeats this every 3 s until answered (sakirsek/petkit-eversweet-"
+             "ble-gateway, measured). Answered over a direct link only."),
     68: BleOpcode(
         name="stream_data", label="History data", direction=BLE_FROM_ACCESSORY,
         grade=INFERRED,
@@ -2414,8 +2427,10 @@ BLE_OPCODES: dict[int, BleOpcode] = {
         note="The accessory (type 1) says the stream is over; the app answers "
              "cmd 69, type 2, empty, same sequence byte, then logs \"ctw3 work "
              "sync data end\" and uploads the records (ctw3/saveWorkRecord). "
-             "Whether the fountain forgets what it sent only after that answer "
-             "is unknown. Not answered here."),
+             "That answer is what empties the fountain's history: with none sent "
+             "the 212 count does not move, and after the app's it is 0 "
+             "(sakirsek/petkit-eversweet-ble-gateway, measured). Answered over a "
+             "direct link only, and only for a history too long to be left."),
     80: BleOpcode(
         name="stream_setting", label="History stream setting",
         direction=BLE_BOTH_WAYS, grade=INFERRED,
@@ -2426,9 +2441,9 @@ BLE_OPCODES: dict[int, BleOpcode] = {
              "ints, packets per batch (32) and `maxPackageLength`, which is "
              "the phone's negotiated GATT MTU (PetkitBleClient."
              "onMtuChangeResult). A reply with data[0] == 1 is \"sync data "
-             "start\". NOT sent here: the MTU between a parent and its "
-             "accessory is not ours to know, and inventing it is the guess "
-             "this table exists to refuse."),
+             "start\". NOT sent through a relay: the MTU between a parent and "
+             "its accessory is not ours to know, and inventing it is the guess "
+             "this table exists to refuse. Over the server's own link it is."),
     82: BleOpcode(
         name="stream_data_82", label="History data (82)",
         direction=BLE_FROM_ACCESSORY, grade=INFERRED,
@@ -2496,6 +2511,29 @@ BLE_HISTORY_SYNC_GRADE = INFERRED
 
 #: The opcodes whose data is drink records: 68 and the 82 the app stores alike.
 BLE_HISTORY_DATA = frozenset({68, 82})
+
+#: What a direct session asks, in order, up to the size of the history
+#: (`devices/ble/session.py`). PetKit's app asks more in between (201, 66, 211,
+#: 215, 216): none of it is needed for the drinks, and the fountain closes a
+#: link by itself after 28.7 s (sakirsek/petkit-eversweet-ble-gateway).
+CTW3_SESSION_STEPS: tuple[int, ...] = (213, 86, 84, 200, 210, 212)
+CTW3_SESSION_GRADE = INFERRED
+
+#: Packets per batch, as the app's 80 states it.
+CTW3_STREAM_BATCH = 32
+#: The most history sent before a 67 has to be answered. MEASURED by
+#: sakirsek/petkit-eversweet-ble-gateway on a CTW3: 85 records and no more,
+#: which is the whole records a 512-byte chunk holds. A history longer than
+#: this cannot be left on the fountain, or its oldest chunk hides the rest.
+CTW3_HISTORY_CHUNK_BYTES = 510
+CTW3_HISTORY_CHUNK_GRADE = INFERRED
+
+#: PetKit's GATT service and its two characteristics (`PetkitBleParameter.
+#: <clinit>`, app 13.8.1). What each characteristic can do is read off the
+#: accessory: on a real CTW3 the two are not the way round the app names them.
+BLE_GATT_SERVICE = "0000aaa0-0000-1000-8000-00805f9b34fb"
+BLE_GATT_WRITE = "0000aaa1-0000-1000-8000-00805f9b34fb"
+BLE_GATT_NOTIFY = "0000aaa2-0000-1000-8000-00805f9b34fb"
 
 #: Bytes of the pairing secret a 86 carries, the stored hex left-padded with
 #: zeros to this width. INFERRED, from the same app code as the 86 row.

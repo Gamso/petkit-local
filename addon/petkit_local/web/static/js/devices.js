@@ -316,7 +316,13 @@ onAction('copy-url', el => {
 
 onAction('ble-read-now', async el => {
   const r = await api('ble/' + el.dataset.id + '/poll', { method: 'POST' });
-  toast(r && r.ok ? 'Asked the relay for a reading' : 'Error: ' + ((r && r.error) || '?'));
+  toast(
+    r && r.ok
+      ? r.via === 'bluetooth'
+        ? 'Reading it over Bluetooth, up to two minutes'
+        : 'Asked the relay for a reading'
+      : 'Error: ' + ((r && r.error) || '?'),
+  );
   loadDevices();
 });
 // Two clocks, not one, because they fail differently: never heard is the
@@ -376,7 +382,7 @@ function accSummary(a) {
     <div class="mut">${a.parent_online ? '<span class="badge ble">Bluetooth</span>' : '<span class="badge off">offline</span>'}
     ${a.parent_online && !a.reachable ? `<span class="badge warn" title="${esc(a.unreachable_reason)}">parent on HTTP</span>` : ''}
     ${a.parent_name ? `relayed by ${esc(a.parent_name)}` : '<span class="badge bad">no parent</span>'} · ${esc(accClocks(a))}</div></div>
-    ${a.reachable && !a.reports_via_parent ? `<button class="act" data-action="ble-read-now" data-id="${esc(a.petkit_id)}" title="The accessory only speaks when its relay opens a Bluetooth session to it; otherwise that happens on a timer.">${icon('refresh')}Read now</button>` : ''}
+    ${(a.reachable || a.direct) && !a.reports_via_parent ? `<button class="act" data-action="ble-read-now" data-id="${esc(a.petkit_id)}" title="The accessory only speaks when its relay opens a Bluetooth session to it; otherwise that happens on a timer.">${icon('refresh')}Read now</button>` : ''}
     <button class="act" data-action="ble-edit-open" data-id="${esc(a.petkit_id)}">${icon('edit')}Edit</button>`;
 }
 // Edit is a section of the Settings page; the button beside the name opens it.
@@ -412,6 +418,7 @@ function accBody(a, page) {
         ? '<p class="sub">Settings travel as one block, so a change needs a reading first — before the accessory has reported, a write is refused rather than guessed at.</p>'
         : ''
     }
+    ${accDirect(a)}
     ${a.modelInfo ? modelCard(a.modelInfo, a.petkit_id, 'ble') : ''}
     ${accEdit(a)}`;
   if (page === 'advanced')
@@ -420,7 +427,7 @@ function accBody(a, page) {
       <div><div class="m-k">Relayed by</div><div class="m-v">${a.parent_name ? esc(a.parent_name) + ' #' + esc(a.link_with) : '—'}</div></div>
       <div><div class="m-k">Model</div><div class="m-v">${esc(a.ble_type.toUpperCase())} #${esc(a.petkit_id)}</div></div>
       <div><div class="m-k">Serial</div><div class="m-v">${esc(a.serial_number || '—')}</div></div>
-      <div><div class="m-k">Firmware</div><div class="m-v">${esc(a.firmware || (a.ble_type === 'ctw3' ? 'read when the phone app syncs its drinks' : '—'))}</div></div>
+      <div><div class="m-k">Firmware</div><div class="m-v">${esc(a.firmware || (a.ble_type === 'ctw3' ? 'read when its drinks are synced' : '—'))}</div></div>
       <div><div class="m-k">Last heard</div><div class="m-v">${a.reports_via_parent ? 'through its parent' : esc(relTime(a.last_heard))}</div></div>
       <div><div class="m-k">Last reading</div><div class="m-v">${esc(relTime(a.last_seen))}</div></div>
       <div><div class="m-k">Poll interval</div><div class="m-v">${esc(a.poll_every)}s</div></div>
@@ -451,6 +458,39 @@ function accBody(a, page) {
   ${card('Controls', daily, '')}
   ${accActions(a, actions)}`;
 }
+
+// The server's own Bluetooth, for a fountain whose drinks no relay passes on.
+// Below the switch, how the last reading went: the first failure is usually
+// the host's Bluetooth not being shared, and this is where it says so.
+function accDirect(a) {
+  if (!a.direct_supported) return '';
+  const s = a.direct_status;
+  const said = !s
+    ? ''
+    : s.pending
+      ? 'Reading it now…'
+      : s.error
+        ? 'Not read ' + relTime(s.tried_at) + ': ' + s.error
+        : s.ok_at
+          ? 'Read ' + relTime(s.ok_at)
+          : 'Waiting for its first reading';
+  return `<div class="card"><h3>Server Bluetooth${help(
+    'Reads its drinks, status and firmware with the Bluetooth of the machine running petkit-local, which has to be in range. The phone app then asks petkit-local to sync instead of connecting by itself. Turning it on asks PetKit once for the pairing secret, if none is held. In a container, the host has to share its Bluetooth service: see the documentation.',
+  )}</h3>
+    <div class="ctrls"><label class="ctrl"><span>Read its drinks from this server</span>
+      <span class="sw"><input type="checkbox" ${a.direct ? 'checked' : ''} data-change="ble-direct" data-id="${esc(a.petkit_id)}"><span class="sl"></span></span></label></div>
+    ${said ? `<p class="sub" style="margin:8px 0 0">${esc(said)}</p>` : ''}</div>`;
+}
+onChange('ble-direct', async el => {
+  const r = await api('ble/' + encodeURIComponent(el.dataset.id), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ direct: el.checked }),
+  });
+  const error = (r && (r.error || r.secret_error)) || '';
+  toast(error ? 'Error: ' + error : 'Saved');
+  loadDevices();
+});
 
 // The pairing, open to correction. Its model and its number are not here: they
 // are what its Home Assistant entities are made of, so they take a new pairing.

@@ -114,7 +114,7 @@ async def test_a_ctw3_with_a_secret_gets_everything_its_session_needs(a: Accesso
     _Schemas().check(body, "BleSync")
     assert body == {"id": CTW3_ID, "type": "ctw3", "mac": "AA:BB:CC:DD:EE:02",
                     "sync_supported": True, "secret": SECRET, "history_cursor": START,
-                    "clock_epoch": CTW3_CLOCK_EPOCH}
+                    "clock_epoch": CTW3_CLOCK_EPOCH, "server_sync": None}
 
 
 async def test_a_ctw3_with_no_history_has_no_cursor(a: AccessoryEnv):

@@ -2051,10 +2051,11 @@ def test_the_panel_offers_no_button_that_would_fail():
     press = actions.index("press-entity")
     assert actions.index("if (a.reports_via_parent)") < press
     assert actions.index("if (!a.reachable)") < press
-    # Read now sits beside the accessory's name, under the same two conditions.
+    # Read now sits beside the accessory's name, under the same two conditions,
+    # or for a fountain read over the server's own Bluetooth, parent or not.
     head = js[js.index("function accSummary("):]
     head = head[: head.index("\n}\n")]
-    gate = head.index("a.reachable && !a.reports_via_parent ?")
+    gate = head.index("(a.reachable || a.direct) && !a.reports_via_parent ?")
     assert gate < head.index("ble-read-now")
     assert "a.unreachable_reason" in actions
     assert "a.parent_firmware_job" in actions and 'data-tab="patchers"' in actions

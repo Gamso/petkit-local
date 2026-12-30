@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING, Any
 from aiohttp import web
 
 from petkit_local.app_api.appkeys import (
-    AUTH, BLE_REGISTRY, COMMAND_SINK, DATA_DIR, EVENT_STORE, GO2RTC, HA_PUBLISHER, HUB,
+    AUTH, BLE_DIRECT, BLE_REGISTRY, COMMAND_SINK, DATA_DIR, EVENT_STORE, GO2RTC, HA_PUBLISHER, HUB,
     LIVE_CONFIG, MEDIA_ROOT, NOTIFY_CHANNEL, PET_REGISTRY, REGISTRY, SETTINGS_PATH, TALKS,
     THROTTLE, UPDATE_FEED, VIDEO_SESSIONS,
 )
@@ -56,6 +56,7 @@ from petkit_local.media.talk import TALKS as DEFAULT_TALKS
 if TYPE_CHECKING:
     from petkit_local.ai.pets import PetRegistry
     from petkit_local.app_api.auth import AppAuth
+    from petkit_local.ble_direct import DirectReader
     from petkit_local.devices.ble import BLERegistry
     from petkit_local.devices.registry import DeviceRegistry
     from petkit_local.events.store import EventStore
@@ -97,6 +98,7 @@ ROUTES: tuple[tuple[str, str, Handler], ...] = (
     ("GET", "/devices/{id}/live/hls/{file}", video.video_hls),
     ("GET", "/devices/{id}/talk", talk.talk_ws),
     ("GET", "/accessories/{id}/ble-sync", accessories.ble_sync),
+    ("POST", "/accessories/{id}/sync", accessories.request_sync),
     ("POST", "/accessories/{id}/drinks", accessories.upload_drinks),
     ("GET", "/timeline", timeline.timeline),
     ("GET", "/timeline/{event_id}", timeline.timeline_event),
@@ -137,7 +139,8 @@ def create_app_api(app_auth: AppAuth, registry: DeviceRegistry, *,
                    notify_channel: NotifyChannel | None = None,
                    talks: Talks | None = None,
                    live_config: dict[str, Any] | None = None,
-                   settings_path: str = "") -> web.Application:
+                   settings_path: str = "",
+                   ble_direct: DirectReader | None = None) -> web.Application:
     """Build the app API application.
 
     Everything after `registry` is optional so a test can build one without
@@ -152,13 +155,15 @@ def create_app_api(app_auth: AppAuth, registry: DeviceRegistry, *,
     at once. `live_config` is the shared settings dict the device API and the
     panel read (`main/` hands in the same one), and `settings_path` the
     overrides file a change to it is persisted to; without `live_config` the
-    `/settings` routes answer 503.
+    `/settings` routes answer 503. Without a `ble_direct` no accessory is
+    read over the server's own Bluetooth.
     """
     app = web.Application(client_max_size=MAX_BODY, middlewares=[app_api_middleware])
     app[AUTH] = app_auth
     app[THROTTLE] = throttle if throttle is not None else LoginThrottle()
     app[REGISTRY] = registry
     app[BLE_REGISTRY] = ble_registry
+    app[BLE_DIRECT] = ble_direct
     app[EVENT_STORE] = event_store
     app[PET_REGISTRY] = pet_registry
     app[MEDIA_ROOT] = media_root

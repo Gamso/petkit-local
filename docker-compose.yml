@@ -117,6 +117,9 @@ services:
       # Recordings and snapshots. Point this at your Home Assistant media
       # directory to browse them from HA, or leave it local.
       - ./media:/media/petkit
+      # Reading a CTW3 fountain with this machine's own Bluetooth: the host's
+      # Bluetooth service. See DOCS.md, "The server's own Bluetooth".
+      # - /run/dbus:/run/dbus:ro
 
     # Every flag below can be an environment variable instead: PETKIT_ and its
     # name, as in PETKIT_NO_HA=true or PETKIT_HA_MQTT_PASS=secret. With
