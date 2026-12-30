@@ -231,7 +231,7 @@ async def api_device_detail(request: web.Request) -> web.Response:
         "config": {k: v for k, v in d.config.items() if k != "settings"},
         "diag": hub.diag(d.petkit_id),
         # What PetKit listed the last time somebody asked, or None.
-        "firmware_check": firmware_check.view(d),
+        "firmware_check": firmware_check.view(d.config, d.firmware),
         # Where to watch this device. Lives on the DEVICE, not on the patcher
         # that enables it: the patcher card is about applying and undoing a
         # change to the firmware, and once that is done the address belongs

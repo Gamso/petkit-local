@@ -33,6 +33,8 @@ key                  what it holds                               set by
 `ha_publisher`       `HAPublisher`, or None (`--no-ha`)          create_panel_app
 `app_auth`           `AppAuth` — the app API's password and          create_panel_app
                      sessions, or None when it is not running
+`petkit_account`     `CloudAccount` — the owner's PetKit         create_panel_app
+                     account, set or not
 `background_tasks`   the strong references to in-flight          create_panel_app
                      background tasks (see `_spawn_background`)
 `mqtt_broker`        the embedded amqtt broker, for the          main/lifecycle.py
@@ -80,6 +82,7 @@ if TYPE_CHECKING:
     from petkit_local.devices.registry import DeviceRegistry
     from petkit_local.events.store import EventStore
     from petkit_local.ha.publisher import HAPublisher
+    from petkit_local.http.cloud_account import CloudAccount
     from petkit_local.media.go2rtc import Go2rtc
     from petkit_local.media.retention import RetentionConfig
     from petkit_local.mqtt.bridge import MQTTBridge
@@ -96,6 +99,7 @@ RETENTION_CONFIG: web.AppKey[RetentionConfig | None] = web.AppKey("retention_con
 PET_REGISTRY: web.AppKey[PetRegistry | None] = web.AppKey("pet_registry")
 HA_PUBLISHER: web.AppKey[HAPublisher | None] = web.AppKey("ha_publisher")
 APP_AUTH: web.AppKey[AppAuth | None] = web.AppKey("app_auth")
+PETKIT_ACCOUNT: web.AppKey[CloudAccount] = web.AppKey("petkit_account")
 
 # The strong references to in-flight background tasks (see _spawn_background).
 # A set here; the device app's key of the same name holds a list.

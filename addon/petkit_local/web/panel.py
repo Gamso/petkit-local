@@ -48,6 +48,7 @@ import jinja2
 from aiohttp import web
 
 from petkit_local import ble_provision
+from petkit_local.http.cloud_account import FILENAME as ACCOUNT_FILENAME, CloudAccount
 from petkit_local.utils.paths import UnsafePathError, safe_join
 
 from petkit_local.web.api.app_access import (
@@ -70,9 +71,10 @@ from petkit_local.web.api.logs import (
 )
 from petkit_local.web.api.media import api_media_file, api_media_thumb
 from petkit_local.web.api.firmware import (
-    api_firmware_action, api_firmware_check, api_firmware_status,
+    api_accessory_firmware_check, api_firmware_action, api_firmware_check, api_firmware_status,
 )
 from petkit_local.web.api.patchers import api_patcher_apply, api_patcher_status
+from petkit_local.web.api.petkit_account import api_petkit_account
 from petkit_local.web.api.pets import (
     api_pet_detail, api_pet_face_detail, api_pet_face_photo, api_pet_faces,
     api_pet_weights, api_pets_import, api_pets_list_create, api_pets_unbound,
@@ -89,7 +91,7 @@ from petkit_local.web.api.timeline import api_event_detail, api_timeline
 from petkit_local.web.origin import same_origin_writes
 from petkit_local.web.appkeys import (
     APP_AUTH, BACKGROUND_TASKS, BLE_REGISTRY, BRIDGE, CFG, EVENT_STORE, HA_PUBLISHER, HUB,
-    LIVE_CONFIG, PET_REGISTRY, REGISTRY, RETENTION_CONFIG,
+    LIVE_CONFIG, PETKIT_ACCOUNT, PET_REGISTRY, REGISTRY, RETENTION_CONFIG,
 )
 
 if TYPE_CHECKING:
@@ -193,6 +195,8 @@ def create_panel_app(registry: DeviceRegistry, ble_registry: BLERegistry | None,
     # The app API's account. The panel sets its password and revokes its
     # sessions; the app API itself is a separate application on its own port.
     app[APP_AUTH] = app_auth
+    app[PETKIT_ACCOUNT] = CloudAccount(
+        os.path.join(app[CFG].get("data_dir", "/data"), ACCOUNT_FILENAME))
     app[BACKGROUND_TASKS] = set()
     # AppRunner.cleanup() fires on_cleanup, so main.py's existing
     # `panel_runner.cleanup()` already drains these — no change needed there.
@@ -258,6 +262,10 @@ def create_panel_app(registry: DeviceRegistry, ble_registry: BLERegistry | None,
     app.router.add_delete("/api/ble/{id}", api_ble_delete)
     app.router.add_post("/api/ble/{id}/command", api_ble_command)
     app.router.add_post("/api/ble/{id}/poll", api_ble_poll)
+    app.router.add_post("/api/ble/{id}/firmware/check", api_accessory_firmware_check)
+    app.router.add_get("/api/petkit-account", api_petkit_account)
+    app.router.add_post("/api/petkit-account", api_petkit_account)
+    app.router.add_delete("/api/petkit-account", api_petkit_account)
     app.router.add_get("/api/ble/{id}/model", api_ble_model)
     app.router.add_post("/api/ble/{id}/model", api_ble_model)
 
