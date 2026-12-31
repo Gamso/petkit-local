@@ -45,6 +45,8 @@ key                  what it holds                               set by
                      panel need not know about it
 `notifier`           the phones' `Notifier` (its kind switches   main/lifecycle.py
                      and socket status). Injected for the same reason
+`capture_guard`      `CaptureGuard` — stops a traffic capture    main/lifecycle.py
+                     at its limits. Injected for the same reason
 ===================  ==========================================  ===============
 
 The injected keys are set BEFORE `runner.setup()`, which freezes the
@@ -86,6 +88,7 @@ if TYPE_CHECKING:
     from petkit_local.media.go2rtc import Go2rtc
     from petkit_local.media.retention import RetentionConfig
     from petkit_local.mqtt.bridge import MQTTBridge
+    from petkit_local.web.capture_guard import CaptureGuard
     from petkit_local.web.hub import EventHub
 
 REGISTRY: web.AppKey[DeviceRegistry] = web.AppKey("registry")
@@ -108,5 +111,6 @@ BACKGROUND_TASKS: web.AppKey[set[asyncio.Task[Any]]] = web.AppKey("background_ta
 #: Set from `main/lifecycle.py`, not from `create_panel_app`.
 MQTT_BROKER: web.AppKey[Broker] = web.AppKey("mqtt_broker")
 GO2RTC: web.AppKey[Go2rtc] = web.AppKey("go2rtc")
+CAPTURE_GUARD: web.AppKey[CaptureGuard] = web.AppKey("capture_guard")
 NOTIFIER: web.AppKey[Notifier] = web.AppKey("notifier")
 BLE_DIRECT: web.AppKey[DirectReader] = web.AppKey("ble_direct")

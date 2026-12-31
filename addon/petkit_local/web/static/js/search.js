@@ -51,7 +51,7 @@ const PAGES = [
     ['patchers'],
     'live video talk firmware streaming certificate patch direct',
   ],
-  ['Live traffic', 'Maintenance', ['log'], 'capture record log requests trafic journal'],
+  ['Live traffic', 'Maintenance', ['log'], 'capture record log requests trafic journal limit'],
   ['Device logs', 'Maintenance', ['devlogs'], 'devrun debug journaux'],
   ['PetKit cloud', 'Settings', ['setup', 'cloud'], 'proxy mode official app relay nuage'],
   ['PetKit account', 'Settings', ['setup', 'cloud'], 'email password firmware compte mot de passe'],

@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from petkit_local.utils.capture import CAPTURE_LIMITS
 from petkit_local.utils.coerce import to_bool, to_int
 from petkit_local.utils.jsonio import atomic_write_json, read_json
 
@@ -49,6 +50,8 @@ PANEL_LIVE_KEYS = (
     "proxy_only",
     "proxy_pets_source",
     "capture",
+    "capture_max_hours",
+    "capture_max_mb",
     "weight_match_tolerance_pct",
     "weight_match_margin_g",
 )
@@ -385,6 +388,10 @@ class Config:
     # JSONL files under {data_dir}/capture for reverse-engineering / parser tuning.
     # Panel-only (see PANEL_LIVE_KEYS).
     capture: bool = False
+    # When it stops by itself, whichever comes first; 0 is no limit
+    # (`web/capture_guard.py`).
+    capture_max_hours: int = CAPTURE_LIMITS["capture_max_hours"].default
+    capture_max_mb: int = CAPTURE_LIMITS["capture_max_mb"].default
 
     # How a litter-box visit that names no pet is matched to one by weight
     # (`ai/pets.py::match_by_weight`, which also clamps both). Panel-only, set
@@ -553,6 +560,8 @@ class Config:
             "proxy_only": self.proxy_only,
             "proxy_pets_source": self.proxy_pets_source,
             "capture": self.capture,
+            "capture_max_hours": self.capture_max_hours,
+            "capture_max_mb": self.capture_max_mb,
             "weight_match_tolerance_pct": self.weight_match_tolerance_pct,
             "weight_match_margin_g": self.weight_match_margin_g,
             "capture_dir": self.capture_dir,

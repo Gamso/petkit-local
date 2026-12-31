@@ -10,6 +10,10 @@
 
 ### Changed
 
+- **A traffic capture stops by itself** (issue #293), after 24 hours or at 500 MB,
+  whichever comes first. Left on, it filled the disk. Both limits can be changed or
+  turned off next to the switch, under Maintenance → Live traffic. A capture that is
+  already on when you update gets them too. No file is deleted.
 - **Something on the network can no longer fill the server up** (issue #269). An upload
   is refused once the disk is nearly full (512 MB left, or 5 % of a small disk), at most
   64 devices can register themselves, and an MQTT message of more than 1 MB closes its

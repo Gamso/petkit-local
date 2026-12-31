@@ -975,6 +975,11 @@ existing command meanings.
   something is wrong for a device model this project has not verified — see the
   supported-device table in the repository README for which those are.
 
+  It stops by itself after 24 hours or at 500 MB, whichever comes first. Both can
+  be changed next to the switch, up to "Never" and "No limit". The time goes on
+  counting through a restart. Stopping deletes nothing: delete the files yourself,
+  on the same page, once you no longer need them.
+
   **⚠ Read a capture before you post it.** A capture is a verbatim recording of
   everything the device said and was told; nothing in it is filtered, because it
   is only useful if it is exact. Any of these files can contain your **Wi-Fi

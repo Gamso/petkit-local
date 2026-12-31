@@ -1684,6 +1684,9 @@ label.check input,
   width: auto;
 }
 .capture-switch {
+  margin-bottom: 8px;
+}
+.capture-limits {
   margin-bottom: 12px;
 }
 /* ==== SETTINGS ==== */
