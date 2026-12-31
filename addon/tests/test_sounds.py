@@ -278,9 +278,9 @@ async def test_without_an_api_url_the_list_names_the_host_the_device_dialled(tmp
 
 
 def test_the_download_base_is_never_built_from_junk():
-    assert api.sound_download_base("http://192.0.2.7:8080/6/") == "http://192.0.2.7:8080"
-    assert api.sound_download_base("https://petkit.lan/6/") == "http://petkit.lan"
-    assert api.sound_download_base(None) == "" and api.sound_download_base(7, "h:80") == "http://h:80"
+    assert snd.sound_download_base("http://192.0.2.7:8080/6/") == "http://192.0.2.7:8080"
+    assert snd.sound_download_base("https://petkit.lan/6/") == "http://petkit.lan"
+    assert snd.sound_download_base(None) == "" and snd.sound_download_base(7, "h:80") == "http://h:80"
 
 
 async def test_the_api_port_serves_the_sound_file(tmp_path):

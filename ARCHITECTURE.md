@@ -89,6 +89,7 @@ exists. `ha` depends on `devices`; asking "which entities does this device publi
 question and is answered in `ha/categories.py`. Only `main/` imports `web` at runtime: the panel's
 `EventHub` is handed to whatever wants to narrate into it, and everywhere else it is a
 `TYPE_CHECKING`-only import, so nothing outside `main` depends on the panel existing.
+`utils` imports no other package. `tests/test_layering.py` holds these rules.
 `app_api` imports nothing from `web` or `http` (a test holds it): it reads the same stores and
 helpers the panel reads — `events/`, `ai/pets.py`, `ha/categories.py`, `ha/state_doc.py`,
 `media/serving.py` — and writes through the ones Home Assistant writes through
