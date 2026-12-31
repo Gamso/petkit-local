@@ -8,14 +8,20 @@ its commands. That is all this module does; it decides nothing about content.
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any
 
 from petkit_local.http.redact import _DROP, RedactionPolicy, RedactionResult
 from petkit_local.http.redact.rules import (
     _match_cvr_capacity, _match_faces, _match_locale, _match_mqtt, _match_oss_sts, _match_ota_shape,
     _match_rce, _match_secret,
-    _match_server,
+    _match_server, canonical_keys,
 )
+
+log = logging.getLogger(__name__)
+
+#: What cJSON skips before a value: a BOM, and every character up to a space.
+_CJSON_BLANK = "\ufeff" + "".join(map(chr, range(33)))
 
 
 # --- the walker -------------------------------------------------------------
@@ -76,6 +82,38 @@ def _walk_dict(node: dict, path: str, policy: RedactionPolicy,
     return cleaned
 
 
+def _load_as_cjson(text: str) -> tuple[Any, bool] | None:
+    """Decode an encoded document as the firmware's cJSON would.
+
+    Returns `(value, exact)`, or None when it cannot be read. Python refuses
+    text after the value and raw control characters, and keeps the LAST of two
+    equal keys; cJSON stops at the end of the value, takes the characters, and
+    finds the FIRST. Either difference let a command through unseen. `exact` is
+    False when the text itself must not be forwarded because of one.
+    """
+    repeated = False
+
+    def first_wins(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        nonlocal repeated
+        found: dict[str, Any] = {}
+        for key, value in pairs:
+            repeated = repeated or key in found
+            found.setdefault(key, value)
+        return found
+
+    try:
+        value = json.loads(text, object_pairs_hook=first_wins)
+        return value, not repeated
+    except ValueError:
+        pass
+    try:
+        value, _end = json.JSONDecoder(
+            object_pairs_hook=first_wins, strict=False).raw_decode(text.lstrip(_CJSON_BLANK))
+        return value, False
+    except ValueError:
+        return None
+
+
 def _walk_json_string(node: str, path: str, policy: RedactionPolicy,
                       out: RedactionResult) -> Any:
     """Descend into a JSON object/array that arrived encoded as a string.
@@ -83,22 +121,27 @@ def _walk_json_string(node: str, path: str, policy: RedactionPolicy,
     This is how the heartbeat delivers commands (`handlers/heartbeat.py`), so it
     is the single most important case in the walker. Only `{`/`[` bodies are
     considered, so a numeric or quoted string is never silently retyped, and the
-    string is re-encoded only when something actually changed.
-    """
-    stripped = node.lstrip()
-    if stripped[:1] not in ("{", "["):
-        return node
-    try:
-        inner = json.loads(node)
-    except (json.JSONDecodeError, ValueError):
-        return node
-    if not isinstance(inner, (dict, list)):
-        return node
+    string is re-encoded only when something actually changed, or when the
+    device could read it otherwise than we did (`_load_as_cjson`).
 
-    got = _walk(inner, path, policy, out, in_list=False)
+    An object nobody here can read is withheld, as an unreadable body is
+    (`RedactionResult.unreadable`): the device may still make a command of it.
+    """
+    first = node.lstrip(_CJSON_BLANK)[:1]
+    if first not in ("{", "["):
+        return node
+    loaded = _load_as_cjson(node)
+    if loaded is None:
+        if first == "[":
+            return node  # text such as "[info] ...": a command is an object
+        log.warning("Withheld an unreadable encoded object from upstream at %s", path)
+        return _DROP
+    inner, exact = loaded
+
+    got = _walk(canonical_keys(inner), path, policy, out, in_list=False)
     if got is _DROP:
         return _DROP
-    if got == inner:
+    if got == inner and exact:
         return node
     # Compact: a nested JSON string re-encoded here rides inside a device-facing
     # MQTT frame, whose parser is whitespace-strict (`mqtt/bridge.py::_dumps`).

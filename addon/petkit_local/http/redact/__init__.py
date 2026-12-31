@@ -184,6 +184,7 @@ from petkit_local.http.redact.rules import (
     _match_rce,
     _match_secret,
     _match_server,
+    canonical_keys,
     select_mqtt_capture,
 )
 from petkit_local.http.redact.walker import (
@@ -215,6 +216,7 @@ __all__ = [
     "RULE_SECRET",
     "RULE_SERVER",
     "SERVERINFO_ENDPOINTS",
+    "canonical_keys",
     "cloud_error",
     "redact_body",
     "redact_mqtt",
@@ -311,7 +313,7 @@ def redact_body(body: bytes, *, endpoint: str, policy: RedactionPolicy) -> Redac
         result.body = json.dumps(ours).encode()
         return result
 
-    cleaned = _walk(data, "", policy, result, in_list=False)
+    cleaned = _walk(canonical_keys(data), "", policy, result, in_list=False)
     select_mqtt_capture(result)
     if cleaned is _DROP:
         # The whole body was one hostile object. Answer the way an unhandled
@@ -341,7 +343,7 @@ def redact_mqtt(payload: bytes, *, topic: str, policy: RedactionPolicy) -> Redac
         return RedactionResult(payload, unreadable=bool(payload))
 
     result = RedactionResult(payload)
-    cleaned = _walk(data, "", policy, result, in_list=False)
+    cleaned = _walk(canonical_keys(data), "", policy, result, in_list=False)
     select_mqtt_capture(result)
     if cleaned is _DROP:
         cleaned = {}

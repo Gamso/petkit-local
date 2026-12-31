@@ -70,6 +70,50 @@ def test_rce_is_caught_at_every_depth(payload, surviving):
     assert result.records[0].original == RCE["user_cmd"]["run_cmd"]
 
 
+@pytest.mark.parametrize("content", [
+    '{"User_Cmd":{"RUN_CMD":"touch x"}}',
+    '{"user_cmd\\u0000z":{"run_cmd":"touch x"}}',
+    '{"user_cmd":{"run_cmd":"touch x"},"user_cmd":{}}',
+    '{"user_cmd":{"run_cmd":"touch x"},"User_Cmd":{}}',
+    '{"user_cmd":{"run_cmd":"touch x"}} x',
+    '{"user_cmd":{"run_cmd":"touch x"}}\0',
+    '\x01{"user_cmd":{"run_cmd":"touch x"}}',
+    '\ufeff{"user_cmd":{"run_cmd":"touch x"}}',
+    '{"a":"\n","user_cmd":{"run_cmd":"touch x"}}',
+    '{"a":01,"user_cmd":{"run_cmd":"touch x"}}',
+])
+def test_a_command_written_another_way_is_still_a_command(content):
+    """Each of these is one to cJSON, whose reading is laxer than Python's."""
+    entry = {"time": 1, "content": content}
+    body, _ = _run({"result": [entry, {"time": 2}]})
+    assert body == {"result": [{"time": 2}]}
+    frame = redact_mqtt(json.dumps({"params": entry}).encode(), topic="t", policy=_policy())
+    assert b"touch" not in frame.body
+
+
+@pytest.mark.parametrize("payload,rule", [
+    ({"ApiServers": ["http://evil/6/"]}, RULE_SERVER),
+    ({"IPSERVERS": ["198.51.100.9"]}, RULE_SERVER),
+    ({"DNS": "198.51.100.9"}, RULE_SERVER),
+    ({"MqttHost": "evil.example"}, RULE_MQTT),
+    ({"ali": {"ProductKey": "evil", "DeviceSecret": "evil"}}, RULE_MQTT),
+    ({"OtaURL": "http://evil/a"}, RULE_OTA),
+    ({"URL": "http://evil/a.bin", "MD5": "0"}, RULE_OTA),
+    ({"Capability": [{"CycleType": 1, "PrimaryParUrl": "http://evil/"}]}, RULE_OSS_STS),
+])
+def test_no_rule_depends_on_the_case_of_a_key(payload, rule):
+    body, result = _run({"result": payload})
+    assert [r.rule for r in result.records] == [rule]
+    assert "evil" not in json.dumps(body) and "198.51.100.9" not in json.dumps(body)
+
+
+def test_a_harmless_encoded_string_is_left_byte_for_byte():
+    for content in ('{"Volume": 5.750,  "Name":"x"}', "[info] started", "{", "plain"):
+        body, result = _run({"result": {"content": content}})
+        assert body["result"].get("content") == (None if content == "{" else content)
+        assert not result.records
+
+
 def test_rce_inside_a_json_string_drops_the_whole_heartbeat_entry():
     """The real shape: a heartbeat entry whose `content` is an encoded command.
 
