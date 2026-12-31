@@ -19,7 +19,7 @@ from aiohttp import web
 
 from petkit_local.app_api.appkeys import DATA_DIR, MEDIA_ROOT
 from petkit_local.app_api.middleware import ApiError
-from petkit_local.media.serving import resolve_media_file, thumbnail_file
+from petkit_local.media.serving import MEDIA_HEADERS, resolve_media_file, thumbnail_file
 
 
 def _resolve(request: web.Request) -> str:
@@ -31,7 +31,7 @@ def _resolve(request: web.Request) -> str:
 
 async def media_file(request: web.Request) -> web.StreamResponse:
     """`GET /app/v1/media/{path}` — one file from the media tree."""
-    return web.FileResponse(_resolve(request))
+    return web.FileResponse(_resolve(request), headers=MEDIA_HEADERS)
 
 
 async def media_thumbnail(request: web.Request) -> web.StreamResponse:
@@ -39,4 +39,4 @@ async def media_thumbnail(request: web.Request) -> web.StreamResponse:
     thumb, _why = await thumbnail_file(_resolve(request), request.app[DATA_DIR])
     if thumb is None:
         raise ApiError(404, "thumbnail_unavailable", "no thumbnail for this file")
-    return web.FileResponse(thumb)
+    return web.FileResponse(thumb, headers=MEDIA_HEADERS)

@@ -18,6 +18,7 @@ from petkit_local.media.serving import (
     STITCH_QUIET as _STITCH_QUIET,
     generate_video_thumb as _generate_video_thumb,
     has_media as _has_media,
+    MEDIA_HEADERS,
     resolve_media_file,
     session_media_slots as _session_media_urls,
     thumbnail_file,
@@ -51,7 +52,7 @@ async def api_media_file(request: web.Request) -> web.StreamResponse:
     p = _safe_media_path(request, request.match_info["path"])
     if not p:
         return web.json_response({"error": "not found"}, status=404)
-    return web.FileResponse(p)
+    return web.FileResponse(p, headers=MEDIA_HEADERS)
 
 
 async def api_media_thumb(request: web.Request) -> web.StreamResponse:
@@ -68,4 +69,4 @@ async def api_media_thumb(request: web.Request) -> web.StreamResponse:
     thumb, why = await thumbnail_file(p, request.app[CFG].get("data_dir", "/data"))
     if thumb is None:
         return web.json_response({"error": why}, status=404)
-    return web.FileResponse(thumb)
+    return web.FileResponse(thumb, headers=MEDIA_HEADERS)
