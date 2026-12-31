@@ -44,7 +44,7 @@ valid certificate.)
 
 | Surface | How it is protected |
 |---|---|
-| Phone app API (container `8097`, unmapped by default) | Its own password, set only from the panel, stored as a salted `scrypt` hash. Every route answers 401 until one is set; afterwards every route but `/app/v1/info` and `/app/v1/openapi.yaml` needs a per-phone bearer token, of which only a SHA-256 hash is stored. Tokens end on logout, revocation from the panel, any password change, or 90 days unused. Failed logins lock the client address out for exponentially longer (up to 15 min), with a global ceiling; `X-Forwarded-For` / `CF-Connecting-IP` count only from proxies the owner listed as trusted. Only `/app/v1/...` is routed there — no panel route, no device route, no admin feature (patchers, firmware, capture, proxy settings, BLE). |
+| Phone app API (container `8097`, unmapped by default) | Its own password, set only from the panel, stored as a salted `scrypt` hash. Every route answers 401 until one is set; afterwards every route but `/app/v1/info` and `/app/v1/openapi.yaml` needs a per-phone bearer token, of which only a SHA-256 hash is stored. Tokens end on logout, revocation from the panel, any password change, or 90 days unused. Failed logins lock the client address out for exponentially longer (up to 15 min), with a global ceiling; `X-Forwarded-For` counts only when a proxy on the local network, or one the owner listed, passed it on, and `CF-Connecting-IP` only when an address of Cloudflare's did. Only `/app/v1/...` is routed there — no panel route, no device route, no admin feature (patchers, firmware, capture, proxy settings, BLE). |
 
 What it does not do, so you can judge it:
 
@@ -56,7 +56,9 @@ What it does not do, so you can judge it:
   it does not make a weak password strong.
 - **The lockout is in memory**, so a restart forgets it, and it is per address:
   an attacker with many addresses gets each its own allowance, until the global
-  ceiling (100 failures in 10 minutes) makes every login wait.
+  ceiling (100 failures in 10 minutes) makes every login wait. The same goes for
+  somebody on the LAN, or on a network that hides every caller behind one local
+  address: they can claim any address they like.
 - **The read-only API still reveals a lot**: device state, the visit history,
   photos and video from inside your home. Treat the password accordingly.
 - **The panel remains the recovery path and is not authenticated.** Anything

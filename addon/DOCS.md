@@ -621,21 +621,24 @@ built for the internet.
 
 Each wrong password locks the address it came from out for twice as long as
 the last (1 s, 2 s, 4 s … up to 15 minutes), and an address has one password
-checked at a time. Behind a reverse proxy every
-request comes from the proxy, so all phones would share one allowance — set
-**Trusted reverse proxies** on the same card to the address (or CIDR) your
-proxy connects from. Only then are `X-Forwarded-For` and `CF-Connecting-IP`
-believed; from anyone else they are ignored, because anyone can send them.
+checked at a time. Behind a reverse proxy the visitor's address is found by
+itself, with nothing to set, in each of these cases:
 
-- The address your proxy connects from is what petkit-local sees, not its
-  public one: the Docker or LAN address of the reverse-proxy container or host.
-  Under Home Assistant OS, a reverse-proxy add-on usually connects from
-  `172.30.32.0/23`.
-- `CF-Connecting-IP` is preferred when present. Trust it only if every request
-  really comes through Cloudflare (a Cloudflare Tunnel, or a firewall that
-  admits nothing else); otherwise use `X-Forwarded-For` alone, which your proxy
-  appends to.
-- Leave the list empty if nothing sits in front of port 8097.
+- **a reverse proxy on your own network** (Nginx Proxy Manager, Caddy, Traefik, a
+  Home Assistant app…), read from the `X-Forwarded-For` it sends;
+- **Cloudflare in front of it**, read from `CF-Connecting-IP`, which is believed
+  only when one of Cloudflare's own addresses handed the request over;
+- **a Cloudflare Tunnel**, with or without a proxy behind it.
+
+**Trusted reverse proxies**, on the same card, is for a proxy that reaches
+petkit-local from a public or a Tailscale address, such as a rented server. Enter the
+address (or CIDR) it connects from. Leave it empty otherwise.
+
+The log names the address of every wrong password. If it is always the same one,
+your proxy sends no `X-Forwarded-For`, or something before it hides who is calling
+(some Docker setups do): all visitors then share one lockout. Whatever the
+addresses, 100 wrong passwords in 10 minutes make every sign-in wait. A phone that
+is already signed in is never affected.
 
 ### What the app can change
 

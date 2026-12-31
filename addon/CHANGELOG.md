@@ -7,6 +7,12 @@
 - **Wrong passwords sent all at once are slowed down too** (issue #268). The phone app's
   sign-in locks an address out after each wrong password, but attempts sent together were
   all checked before the first one counted. An address now has one checked at a time.
+- **Behind a reverse proxy, a stranger's wrong passwords no longer lock you out**
+  (issue #295). Unless its address had been entered in the panel, every visitor looked
+  like the proxy and shared one lockout. A proxy on your network, Cloudflare and a
+  Cloudflare Tunnel are now recognised by themselves. With the address entered, a
+  made-up `CF-Connecting-IP` escaped the lockout: it now counts only from Cloudflare.
+  **Trusted reverse proxies** is only needed for a proxy outside your network.
 
 ### Changed
 

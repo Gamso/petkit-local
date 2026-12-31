@@ -5,11 +5,19 @@ does.
 
 `client_address` decides which address a request is charged to. Behind a
 reverse proxy every request arrives from the proxy, so the real address has to
-come from a header — and a header is whatever the sender wrote. So
-`X-Forwarded-For` and `CF-Connecting-IP` are read ONLY when the TCP peer is one
-of the operator's trusted proxies (set in the panel; empty by default, which
-trusts nobody). Anyone else who sends them is charged to their own address,
-exactly as if they had not.
+come from a header — and a header is whatever the sender wrote. So a header is
+believed only for who passed it on. `X-Forwarded-For` is followed back through
+proxies: an address of the home network (where a reverse proxy runs, and where
+nobody on the internet can call from) or one the owner listed in the panel, for
+a proxy that is elsewhere. `CF-Connecting-IP` is read only when the address that
+handed the request over is Cloudflare's own, because Cloudflare always writes
+that header itself and anyone else can write anything in it. A caller on the
+internet with no proxy in between is charged to its own address, whatever it
+sends.
+
+What that cannot tell: a network that hides every caller behind one local
+address, and somebody already on the LAN, can still claim an address. The global
+ceiling below holds for them, as it does for an attack from many addresses.
 
 `LoginThrottle` makes a wrong password expensive. Each failure locks the
 address out for twice as long as the one before (1 s, 2 s, 4 s ... capped at
@@ -46,6 +54,27 @@ MAX_TRACKED = 4096
 GLOBAL_MAX_FAILURES = 100
 GLOBAL_WINDOW = 10 * 60.0
 
+#: Where a proxy of the home's own calls from. Not `is_private`, which also
+#: covers documentation ranges, nor 100.64.0.0/10: an internet provider puts its
+#: other customers there.
+LOCAL_NETWORKS = tuple(ipaddress.ip_network(net) for net in (
+    "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+    "::1/128", "fc00::/7", "fe80::/10",
+))
+
+#: The addresses Cloudflare connects to an origin from: www.cloudflare.com/ips,
+#: read on 2026-12-31. Nobody can send a request of their own making from one
+#: (its VPN and its Workers' raw sockets leave from others). One missing here
+#: costs little: its visitors then share a lockout.
+CLOUDFLARE_NETWORKS = tuple(ipaddress.ip_network(net) for net in (
+    "173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22",
+    "141.101.64.0/18", "108.162.192.0/18", "190.93.240.0/20", "188.114.96.0/20",
+    "197.234.240.0/22", "198.41.128.0/17", "162.158.0.0/15", "104.16.0.0/13",
+    "104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
+    "2400:cb00::/32", "2606:4700::/32", "2803:f800::/32", "2405:b500::/32",
+    "2405:8100::/32", "2a06:98c0::/29", "2c0f:f248::/32",
+))
+
 
 def parse_ip(value: str | None) -> IPAddress | None:
     """`value` as an address, IPv4-mapped IPv6 unwrapped; None if it is not one."""
@@ -79,40 +108,42 @@ def parse_networks(entries: Iterable[str]) -> list[IPNetwork]:
     return networks
 
 
-def _trusted(ip: IPAddress | None, networks: Iterable[IPNetwork]) -> bool:
-    return ip is not None and any(ip in net for net in networks)
+def _within(ip: IPAddress, networks: Iterable[IPNetwork]) -> bool:
+    return any(ip in net for net in networks)
 
 
 def client_address(request: web.Request, trusted: list[IPNetwork]) -> str:
     """The address a request is charged to, as a string.
 
-    `request.remote` unless that peer is a trusted proxy. Then
-    `CF-Connecting-IP` if it holds one valid address — Cloudflare sets it to
-    the visitor and overwrites any value the visitor sent — and otherwise the
-    right-most `X-Forwarded-For` hop that is not itself a trusted proxy, which
-    is the first address a trusted hop vouched for. A malformed hop stops the
-    walk there: what lies to the left of garbage was never vouched for.
+    Walks back from the TCP peer through `X-Forwarded-For`, right to left: each
+    hop was written by the one after it, so it counts as long as that one is a
+    proxy (`LOCAL_NETWORKS`, or `trusted`). The first address that is not a proxy
+    is the client. If that is Cloudflare, the client is in `CF-Connecting-IP`.
+    A malformed hop ends the walk: nobody vouched for what is to its left.
+
+    With no such address, everyone in the chain is on the home network. The
+    client is then the nearest one a proxy named that the owner did not list.
 
     Never raises; an unparseable peer is returned verbatim (aiohttp gives None
     for a Unix socket, which becomes "").
     """
     remote = request.remote or ""
-    if not trusted or not _trusted(parse_ip(remote), trusted):
-        return remote
-
-    cf = parse_ip(request.headers.get("CF-Connecting-IP"))
-    if cf is not None:
-        return str(cf)
-
-    hops = [h for header in request.headers.getall("X-Forwarded-For", [])
-            for h in header.split(",")]
-    for hop in reversed(hops):
-        ip = parse_ip(hop)
+    hops = [hop for header in request.headers.getall("X-Forwarded-For", [])
+            for hop in header.split(",")]
+    on_the_lan = ""
+    for depth, text in enumerate((remote, *reversed(hops))):
+        ip = parse_ip(text)
         if ip is None:
             break
-        if not _trusted(ip, trusted):
+        if _within(ip, CLOUDFLARE_NETWORKS):
+            return str(parse_ip(request.headers.get("CF-Connecting-IP")) or ip)
+        if _within(ip, trusted):
+            continue
+        if not _within(ip, LOCAL_NETWORKS):
             return str(ip)
-    return remote
+        if depth and not on_the_lan:
+            on_the_lan = str(ip)
+    return on_the_lan or remote
 
 
 @dataclass
