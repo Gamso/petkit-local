@@ -17,6 +17,7 @@ What is being held here, in the order the issue that introduced it asks:
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
@@ -435,6 +436,75 @@ def test_forwarded_headers_are_ignored_from_a_peer_that_is_not_trusted():
     assert client_address(_request_from("203.0.113.9", forged), []) == "203.0.113.9"
     trusted = parse_networks(["10.0.0.0/8"])
     assert client_address(_request_from("203.0.113.9", forged), trusted) == "203.0.113.9"
+
+
+async def test_passwords_tried_at_once_are_checked_one_at_a_time(ready: Env, monkeypatch):
+    """The lockout is earned when a password is found wrong, and hashing one
+    takes a moment: attempts sent together must not all get in meanwhile."""
+    checked = []
+    release = asyncio.Event()
+    verify = ready.auth.verify_password
+
+    async def slow(password):
+        checked.append(password)
+        await release.wait()
+        return await verify(password)
+
+    monkeypatch.setattr(ready.auth, "verify_password", slow)
+
+    async def attempt(i):
+        r = await ready.client.post(f"{PREFIX}/auth/login", json={"password": f"wrong-{i:04}"})
+        return r.status
+
+    tasks = [asyncio.create_task(attempt(i)) for i in range(30)]
+    # Every attempt but the one being checked is answered without waiting for it.
+    done: set = set()
+    async with asyncio.timeout(10):
+        while len(done) < 29:
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED,
+                                         timeout=0.05)
+    assert [t.result() for t in done] == [429] * 29
+    release.set()
+    assert sorted(await asyncio.gather(*tasks)) == [401] + [429] * 29
+    assert len(checked) == 1
+
+    # Nothing stays reserved: once the lockout is over, the owner gets in.
+    ready.clock.advance(1.5)
+    assert await ready.login()
+    assert await ready.login(), "a right password is not locked out either"
+
+
+async def test_an_attempt_that_breaks_does_not_hold_its_address(ready: Env, monkeypatch):
+    async def broken(_password):
+        raise RuntimeError("out of memory")
+
+    with monkeypatch.context() as m:
+        m.setattr(ready.auth, "verify_password", broken)
+        r = await ready.client.post(f"{PREFIX}/auth/login", json={"password": PASSWORD})
+        assert r.status == 500
+    assert await ready.login()
+
+
+def test_attempts_under_way_count_towards_the_global_ceiling():
+    """Many addresses at once cannot pass it either."""
+    clock = Clock()
+    throttle = LoginThrottle(clock=clock, global_max_failures=5)
+    throttle.failure("10.0.0.1")
+    assert [throttle.begin(f"192.0.2.{i}") for i in range(4)] == [0, 0, 0, 0]
+    assert throttle.begin("192.0.2.9") > 0
+    throttle.success("192.0.2.0")
+    throttle.end("192.0.2.0")
+    assert throttle.begin("192.0.2.9") == 0
+
+
+def test_an_old_failure_leaves_room_under_the_ceiling():
+    clock = Clock()
+    throttle = LoginThrottle(clock=clock, global_max_failures=5)
+    for i in range(4):
+        throttle.failure(f"10.0.0.{i}")
+    clock.advance(11 * 60)
+    assert [throttle.begin(f"192.0.2.{i}") for i in range(5)] == [0] * 5
+    assert throttle.begin("192.0.2.9") > 0
 
 
 def test_a_trusted_proxy_names_the_client():

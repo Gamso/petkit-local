@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Wrong passwords sent all at once are slowed down too** (issue #268). The phone app's
+  sign-in locks an address out after each wrong password, but attempts sent together were
+  all checked before the first one counted. An address now has one checked at a time.
+
 ### Changed
 
 - **Check for updates says what it waits for** (issue #265). A model with a camera has to

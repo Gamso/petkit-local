@@ -15,7 +15,10 @@ exactly as if they had not.
 address out for twice as long as the one before (1 s, 2 s, 4 s ... capped at
 15 min), and a success clears it. A second, global ceiling bounds failures
 across ALL addresses, because a list of addresses is cheap to come by and each
-attempt costs us a scrypt hash. Both are in memory and bounded: a restart
+attempt costs us a scrypt hash. An attempt under way counts as a failure until
+it is judged (`begin`/`end`): the hash takes a moment, and attempts sent
+together would otherwise all be let in before the first of them failed. Both
+are in memory and bounded: a restart
 forgets them, which costs an attacker nothing they could not get by waiting.
 """
 from __future__ import annotations
@@ -122,8 +125,9 @@ class _Record:
 class LoginThrottle:
     """Per-address exponential lockout plus a global failure ceiling.
 
-    `retry_after` is asked BEFORE the password is even hashed, so a locked-out
-    address costs us a dictionary lookup and nothing else.
+    `begin` is asked BEFORE the password is even hashed, so a locked-out
+    address costs us a dictionary lookup and nothing else. An attempt it lets
+    in must be closed with `end`, after `failure` or `success`.
     """
 
     def __init__(self, *, clock: Callable[[], float] = time.monotonic,
@@ -140,6 +144,8 @@ class LoginThrottle:
         self._records: OrderedDict[str, _Record] = OrderedDict()
         # Bounded by construction: only the newest `global_max_failures` matter.
         self._recent: deque[float] = deque(maxlen=global_max_failures)
+        #: Addresses with an attempt under way, at most one each.
+        self._pending: set[str] = set()
 
     def __len__(self) -> int:
         return len(self._records)
@@ -155,6 +161,30 @@ class LoginThrottle:
         if rec is not None:
             waits.append(rec.locked_until - now)
         return max(waits)
+
+    def begin(self, address: str) -> float:
+        """Let one attempt from `address` in (0), or say how long it must wait.
+
+        One at a time per address, and never more under way than the global
+        ceiling has room for. The check and the reservation are one step: no
+        `await` may come between them.
+        """
+        wait = self.retry_after(address)
+        if wait > 0:
+            return wait
+        if (address in self._pending
+                or len(self._recent_failures()) + len(self._pending) >= self._recent.maxlen):
+            return self._base
+        self._pending.add(address)
+        return 0.0
+
+    def end(self, address: str) -> None:
+        """The attempt `begin` let in has been judged, or given up."""
+        self._pending.discard(address)
+
+    def _recent_failures(self) -> list[float]:
+        horizon = self._clock() - self._global_window
+        return [t for t in self._recent if t > horizon]
 
     def failure(self, address: str) -> float:
         """Record a wrong password from `address`; returns the lockout it earned."""

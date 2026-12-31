@@ -101,7 +101,8 @@ paths:
       description: |
         Failed attempts are counted per client address. Each one locks that address
         out for twice as long as the last (1 s, 2 s, 4 s ... up to 15 minutes); a
-        locked-out attempt is answered 429 without the password being checked.
+        locked-out attempt is answered 429 without the password being checked, and so
+        is one sent while another from the same address is being checked.
       security:
         - {}
       requestBody:

@@ -612,7 +612,8 @@ built for the internet.
 ### Wrong passwords and trusted proxies
 
 Each wrong password locks the address it came from out for twice as long as
-the last (1 s, 2 s, 4 s … up to 15 minutes). Behind a reverse proxy every
+the last (1 s, 2 s, 4 s … up to 15 minutes), and an address has one password
+checked at a time. Behind a reverse proxy every
 request comes from the proxy, so all phones would share one allowance — set
 **Trusted reverse proxies** on the same card to the address (or CIDR) your
 proxy connects from. Only then are `X-Forwarded-For` and `CF-Connecting-IP`
