@@ -45,6 +45,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # An ARM image is emulated: about 15 minutes with nothing in the cache.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
