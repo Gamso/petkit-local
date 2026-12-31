@@ -175,7 +175,8 @@ async def test_a_json_body_must_be_declared_as_json(content_type):
         await c.close()
 
 
-@pytest.mark.xfail(strict=True, reason="known limit: SECURITY.md, DNS rebinding")
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="known limit: SECURITY.md, DNS rebinding")
 @pytest.mark.parametrize("method,path", [("get", "/api/ble"), ("post", "/api/settings")])
 async def test_a_foreign_host_name_is_refused(method, path):
     """A site whose own name points at the panel's address is same-origin for

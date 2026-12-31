@@ -304,7 +304,8 @@ async def test_media_file_rejects_symlink_escape():
             await c.close()
 
 
-@pytest.mark.xfail(strict=True, reason="known gap: the staging folder is inside the media root")
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="known gap: the staging folder is inside the media root")
 async def test_a_raw_upload_is_not_served_by_the_panel():
     """`.raw` is where the bucket stores what anyone on the network sends it,
     under the name they chose: a page of theirs would run as the panel's own.
