@@ -26,6 +26,8 @@ mode is enough for someone else to talk to PetKit's cloud as you.
 Anything that offers a capture to a user — the panel's Live traffic page, the README's
 contributing section — has to say so, because "attach your capture to the issue"
 is otherwise an instruction to publish all of the above.
+
+Nothing here stops a capture. `web/capture_guard.py` does, at the limits below.
 """
 from __future__ import annotations
 
@@ -33,9 +35,45 @@ import json
 import logging
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
+
+from petkit_local.utils.coerce import to_int
 
 log = logging.getLogger(__name__)
+
+
+class CaptureLimit(NamedTuple):
+    """The values the panel offers for one limit, and the one it starts with."""
+
+    choices: tuple[int, ...]
+    default: int
+
+
+#: When a capture stops by itself. Both are live settings; 0 is no limit.
+CAPTURE_LIMITS = {
+    "capture_max_hours": CaptureLimit((1, 6, 24, 48, 72, 168, 0), 24),
+    "capture_max_mb": CaptureLimit((100, 250, 500, 1024, 2048, 5120, 0), 500),
+}
+
+
+def capture_limit(key: str, value: Any) -> int | None:
+    """`value` if it is one of the choices for `key`, else None.
+
+    A bool is not one: `False` would read as 0, which is "no limit".
+    """
+    number = None if isinstance(value, bool) else to_int(value, None)
+    return number if number in CAPTURE_LIMITS[key].choices else None
+
+
+def captured_bytes(capture_dir: str) -> int:
+    """The size of every capture file together. Blocking; a missing one is 0."""
+    total = 0
+    for path in Path(capture_dir).glob("*.jsonl"):
+        try:
+            total += path.stat().st_size
+        except OSError:
+            pass  # deleted from the panel since the listing
+    return total
 
 
 def capture_record(capture_dir: str, name: str, record: dict[str, Any]) -> None:

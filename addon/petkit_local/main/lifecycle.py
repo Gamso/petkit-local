@@ -38,6 +38,8 @@ from petkit_local.media.sounds import migrate_sounds
 from petkit_local.media.stitch import EpisodeStitcher
 from petkit_local.mqtt.broker import ensure_self_signed, start_broker
 from petkit_local.web import appkeys as panel_keys
+from petkit_local.web.capture_guard import STATE_FILENAME as CAPTURE_STATE_FILENAME
+from petkit_local.web.capture_guard import CaptureGuard
 from petkit_local.web.panel import create_panel_app
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -322,6 +324,10 @@ async def start_background(services: Services, app_instance: web.Application) ->
     panel[panel_keys.GO2RTC] = go2rtc
     if services.notifier is not None:
         panel[panel_keys.NOTIFIER] = services.notifier
+    capture_guard = CaptureGuard(app_config, config.capture_dir,
+                                 f"{config.data_dir}/{CAPTURE_STATE_FILENAME}",
+                                 config.overrides_path)
+    panel[panel_keys.CAPTURE_GUARD] = capture_guard
     # The server's own Bluetooth: idle until an accessory is switched to it.
     ble_direct = DirectReader(
         ble_registry, event_store, hub=hub, ha_publisher=ha_publisher,
@@ -402,6 +408,8 @@ async def start_background(services: Services, app_instance: web.Application) ->
                                raw_root=raw_root,
                                thumb_root=f"{config.data_dir}/thumbs")
     _spawn(app_instance, "retention-sweeper", sweeper.run())
+
+    _spawn(app_instance, "capture-guard", capture_guard.run())
 
     # Joins each visit's rolling ~4s chunks into one continuous clip once
     # the episode goes quiet (see media/stitch.py).

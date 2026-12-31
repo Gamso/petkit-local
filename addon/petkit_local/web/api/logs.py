@@ -22,13 +22,14 @@ from urllib.parse import quote
 
 from aiohttp import web
 
+from petkit_local.utils.capture import CAPTURE_LIMITS
 from petkit_local.utils.coerce import to_int
 from petkit_local.utils.paths import UnsafePathError, safe_join
 from petkit_local.web.api._common import (
     MAX_CAPTURE_LIMIT, MAX_EVENT_LIMIT, _device_log_reason, _device_log_root, _limit_param,
 )
 from petkit_local.web.api.settings import _current_settings
-from petkit_local.web.appkeys import CFG, HUB, REGISTRY
+from petkit_local.web.appkeys import CAPTURE_GUARD, CFG, HUB, REGISTRY
 
 log = logging.getLogger(__name__)
 
@@ -88,7 +89,9 @@ def _capture_dir(request: web.Request) -> str:
 
 
 async def api_capture_list(request: web.Request) -> web.Response:
-    """List the capture files as `{"dir", "files": [{name, size, lines}], "enabled"}`.
+    """List the capture files as `{"dir", "files": [{name, size, lines}], "enabled"}`,
+    with the limits it stops at: `max_hours`, `max_mb`, the `choices` for each,
+    `ends_at` while it records, and `stopped` once it has stopped by itself.
 
     A file that cannot be read is skipped rather than failing the listing —
     a capture in progress is being appended to underneath us.
@@ -100,7 +103,15 @@ async def api_capture_list(request: web.Request) -> web.Response:
     """
     d = _capture_dir(request)
     files = await asyncio.to_thread(_capture_listing, d) if d else []
-    return web.json_response({"dir": d, "files": files, "enabled": _current_settings(request)["capture"]})
+    settings = _current_settings(request)
+    guard = request.app.get(CAPTURE_GUARD)
+    return web.json_response({
+        "dir": d, "files": files, "enabled": settings["capture"],
+        "max_hours": settings["capture_max_hours"], "max_mb": settings["capture_max_mb"],
+        "choices": {"max_hours": CAPTURE_LIMITS["capture_max_hours"].choices,
+                    "max_mb": CAPTURE_LIMITS["capture_max_mb"].choices},
+        **(guard.view() if guard is not None else {"ends_at": None, "stopped": None}),
+    })
 
 
 def _capture_listing(d: str) -> list[dict[str, Any]]:
@@ -195,11 +206,11 @@ async def api_capture_download(request: web.Request) -> web.StreamResponse:
 async def api_capture_delete(request: web.Request) -> web.Response:
     """Delete one capture file; answers `{"ok": True, "name": ...}`.
 
-    Capture files grow without bound while capture mode is on and nothing prunes
-    them — unlike media and device logs, they have no retention sweep, because
-    a capture is something you turn on deliberately and want in full. So the way
-    to reclaim the space is to delete a file once you have what you needed from
-    it.
+    Nothing prunes capture files — unlike media and device logs, they have no
+    retention sweep, because a capture is something you turn on deliberately and
+    want in full. Its limits only stop the recording (`web/capture_guard.py`), so
+    the way to reclaim the space is to delete a file once you have what you
+    needed from it.
 
     The name goes through `_safe_capture_path`, the same containment check the
     read and download endpoints use, so this cannot reach outside the capture

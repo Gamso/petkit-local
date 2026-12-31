@@ -30,13 +30,14 @@ from petkit_local.http.presence import (
 )
 from petkit_local.http.presence import SETTING as KEEP_ONLINE
 from petkit_local.http.proxy import DEFAULT_UPSTREAM, UPSTREAM_PRESETS
+from petkit_local.utils.capture import CAPTURE_LIMITS, capture_limit
 from petkit_local.utils.coerce import to_int
 from petkit_local.utils.const import (
     AI_GENERATIONS, DEVICE_NAMES, DEVICE_TYPES_AI, VERSION, device_display_name,
 )
 from petkit_local.web.api._common import MAX_EVENT_LIMIT, _json_body, _limit_param, _live
 from petkit_local.web.appkeys import (
-    CFG, EVENT_STORE, HA_PUBLISHER, HUB, LIVE_CONFIG, REGISTRY, RETENTION_CONFIG,
+    CAPTURE_GUARD, CFG, EVENT_STORE, HA_PUBLISHER, HUB, LIVE_CONFIG, REGISTRY, RETENTION_CONFIG,
 )
 
 log = logging.getLogger(__name__)
@@ -50,10 +51,12 @@ log = logging.getLogger(__name__)
 # add-on option or a CLI flag any more. Every key here must also appear in
 # `config.PANEL_LIVE_KEYS`, or it is written now and dropped at the next start.
 #
-# The two `int` keys are the weight-matching thresholds the Pets tab edits.
-# An int here is always one of `ai/pets.py::WEIGHT_MATCH_SETTINGS`, which holds
-# its range: a number outside it is CLAMPED, not refused, so a slider dragged
-# to the end or a typo with a digit too many still saves something sane.
+# An `int` key is one of two things (`_int_setting`). The weight-matching
+# thresholds the Pets tab edits are in `ai/pets.py::WEIGHT_MATCH_SETTINGS`, which
+# holds their range: a number outside it is CLAMPED, not refused, so a slider
+# dragged to the end or a typo with a digit too many still saves something sane.
+# A capture's limits are in `utils/capture.py::CAPTURE_LIMITS`: a value that is
+# not one of the choices is refused.
 LIVE_SETTINGS = {
     "proxy_mode": bool,
     "proxy_upstream": str,
@@ -68,6 +71,7 @@ LIVE_SETTINGS = {
     "proxy_only": str,
     "proxy_pets_source": str,
     "capture": bool,
+    **dict.fromkeys(CAPTURE_LIMITS, int),
     **dict.fromkeys(WEIGHT_MATCH_SETTINGS, int),
 }
 
@@ -91,8 +95,14 @@ LIVE_SETTING_DEFAULTS = {
     # PetKit's pets, as before the setting existed (`config.PETS_SOURCES`).
     "proxy_pets_source": PETS_SOURCE_PETKIT,
     "capture": False,
+    **{key: limit.default for key, limit in CAPTURE_LIMITS.items()},
     **{key: default for key, (_low, _high, default) in WEIGHT_MATCH_SETTINGS.items()},
 }
+
+
+def _int_setting(key: str, value: Any) -> int | None:
+    """One of the `int` settings as it may be saved, or None for a bad value."""
+    return (capture_limit if key in CAPTURE_LIMITS else clamp_weight_setting)(key, value)
 
 
 def _current_settings(request: web.Request) -> dict[str, Any]:
@@ -111,10 +121,10 @@ def _current_settings(request: web.Request) -> dict[str, Any]:
     for key, typ in LIVE_SETTINGS.items():
         value = live.get(key, fallbacks[key])
         if typ is int:
-            # Re-clamped on the way out: the overrides file can be hand-edited,
-            # and what is shown must be what `match_by_weight` actually uses.
-            clamped = clamp_weight_setting(key, value)
-            settings[key] = fallbacks[key] if clamped is None else clamped
+            # Checked again on the way out: the overrides file can be
+            # hand-edited, and what is shown must be what is actually used.
+            number = _int_setting(key, value)
+            settings[key] = fallbacks[key] if number is None else number
         else:
             settings[key] = bool(value) if typ is bool else (value or "")
     # What the proxy middleware will act on, not a hand-edited stray value.
@@ -179,7 +189,8 @@ async def api_settings(request: web.Request) -> web.Response:
     `LIVE_SETTING_VALIDATORS` **without applying any of the batch**, so a
     rejected request cannot leave half its settings written. A weight-matching
     threshold that is a number is clamped to its range instead; one that is not
-    a number at all is a 400 like the rest.
+    a number at all is a 400 like the rest. Turning the capture on is a 409 while
+    its files are already at the size limit: it would stop at once.
     """
     if request.method == "GET":
         return web.json_response({"settings": _current_settings(request), "writable": bool(request.app.get(LIVE_CONFIG))})
@@ -197,7 +208,7 @@ async def api_settings(request: web.Request) -> web.Response:
         if typ is None:
             continue
         if typ is int:
-            val = clamp_weight_setting(key, val)
+            val = _int_setting(key, val)
             if val is None:
                 return web.json_response({"error": f"bad value for {key}"}, status=400)
         else:
@@ -210,8 +221,22 @@ async def api_settings(request: web.Request) -> web.Response:
     if not changed:
         return web.json_response({"error": "no valid settings in request"}, status=400)
 
+    guard = request.app.get(CAPTURE_GUARD)
+    was_on = bool(live.get("capture"))
+    if guard is not None and changed.get("capture") and not was_on:
+        full = await guard.bytes_if_full(changed.get("capture_max_mb"))
+        if full:
+            return web.json_response({
+                "error": f"the capture files already take {full / 1048576:.0f} MB: delete "
+                         "some, or choose a larger limit"}, status=409)
+
     # Applied only once the whole batch validated.
     live.update(changed)
+    if guard is not None and "capture" in changed and changed["capture"] != was_on:
+        if changed["capture"]:
+            guard.begin()
+        else:
+            guard.end()
 
     # Persist overrides so panel changes survive a restart (merge with existing).
     path = request.app[CFG].get("settings_path")
@@ -222,6 +247,10 @@ async def api_settings(request: web.Request) -> web.Response:
             log.warning("panel: could not persist settings overrides: %s", e)
 
     log.info("panel: runtime settings changed: %s", changed)
+    # After the save above: a limit just lowered may end the capture right here,
+    # and that writes the overrides too.
+    if guard is not None:
+        await guard.enforce()
     return web.json_response({"ok": True, "changed": changed, "settings": _current_settings(request)})
 
 

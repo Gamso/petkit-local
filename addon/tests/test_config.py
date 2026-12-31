@@ -246,6 +246,8 @@ def test_every_live_key_round_trips_through_the_overrides_file():
         "proxy_only": "dev_device_info",
         "proxy_pets_source": "local",
         "capture": True,
+        "capture_max_hours": 72,
+        "capture_max_mb": 2048,
         "weight_match_tolerance_pct": 22,
         "weight_match_margin_g": 450,
     }
