@@ -445,17 +445,6 @@ def cleanup_staged(filename: str, device_id: int) -> None:
         pass
 
 
-def get_staged_path(filename: str, device_id: int) -> str | None:
-    """Path of a staged file, or None if it is not staged right now.
-
-    Note that `/patcher/download` does NOT go through this: it resolves the
-    name against `STAGE_DIR` with `safe_join` (see http/server.py), so this
-    helper exists for callers that need to ask without serving.
-    """
-    path = os.path.join(_device_stage_dir(device_id), filename)
-    return path if os.path.isfile(path) else None
-
-
 def md5hex(data: bytes) -> str:
     """MD5 of `data` as lowercase hex - a transfer check, never a security one."""
     return hashlib.md5(data).hexdigest()
@@ -699,15 +688,6 @@ def generate_app_init_wrapper(active_patchers: set[str],
         lines.append(camera_guard())
     lines.append(WRAPPER_FOOTER)
     return "".join(lines)
-
-
-def build_wrapper_upload_cmd(active_patchers: set[str],
-                             device: Device | None = None) -> str:
-    """Build a shell command that writes the boot wrapper on the device."""
-    wrapper = app_init_wrapper_path(device)
-    content = generate_app_init_wrapper(active_patchers, device)
-    escaped = content.replace("'", "'\\''")
-    return f"printf '{escaped}' > {wrapper} && chmod +x {wrapper}"
 
 
 def build_wrapper_remove_cmd(device: Device | None = None) -> str:

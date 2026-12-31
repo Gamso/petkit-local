@@ -124,19 +124,3 @@ async def handle_iot_device_info(request: web.Request) -> web.Response:
     body = (payloads.to_iot_device_info_flat(device, mqtt_host) if flat
             else payloads.to_iot_device_info(device, mqtt_host))
     return web.json_response(body)
-
-
-async def handle_iot_device_info_flat(request: web.Request) -> web.Response:
-    """The same credentials, always un-nested. Not routed.
-
-    `http/server.py` sends every endpoint name to `handle_iot_device_info`,
-    which picks the flat shape itself for `FLAT_CREDENTIAL_TYPES`; this is
-    kept for callers that want the flat block unconditionally.
-    """
-    device = _resolve_or_create_device(request)
-    if not device:
-        return no_device_response()
-    mqtt_host = device.resolve_mqtt_host(self_mqtt_host(request.app[CONFIG]))
-    log.info("IoT device info (flat): id=%d -> pk=%s dn=%s mqttHost=%s",
-             device.petkit_id, device.mqtt_product_key, device.mqtt_device_name, mqtt_host)
-    return web.json_response(payloads.to_iot_device_info_flat(device, mqtt_host))

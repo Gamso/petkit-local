@@ -12,10 +12,9 @@ from petkit_local.patchers.common import (
     send_run_cmd,
     stage_file,
     cleanup_staged,
-    get_staged_path,
+    STAGE_DIR,
     md5hex,
     generate_app_init_wrapper,
-    build_wrapper_upload_cmd,
     build_wrapper_remove_cmd,
     detect_patch_storage_dir,
     APP_INIT_WRAPPER,
@@ -112,31 +111,33 @@ async def test_no_bridge_still_uses_the_heartbeat_queue():
 
 # --- file staging ---
 
+def _staged(filename, device_id):
+    """Where `stage_file` put this device's file, or None once it is gone."""
+    path = os.path.join(STAGE_DIR, str(device_id), filename)
+    return path if os.path.isfile(path) else None
+
+
 def test_stage_and_get():
     data = b"test content"
     path = stage_file("test_stage.bin", data, 42)
     assert os.path.isfile(path)
-    assert get_staged_path("test_stage.bin", 42) == path
+    assert _staged("test_stage.bin", 42) == path
     with open(path, "rb") as f:
         assert f.read() == data
     cleanup_staged("test_stage.bin", 42)
-    assert get_staged_path("test_stage.bin", 42) is None
+    assert _staged("test_stage.bin", 42) is None
 
 
 def test_cleanup_nonexistent_is_safe():
     cleanup_staged("does_not_exist_12345.bin", 99)
 
 
-def test_get_staged_returns_none_for_missing():
-    assert get_staged_path("no_such_file_xyz.bin", 99) is None
-
-
 def test_staging_is_isolated_across_devices():
     stage_file("ctrl_patched", b"device_1_data", 1)
     stage_file("ctrl_patched", b"device_2_data", 2)
-    with open(get_staged_path("ctrl_patched", 1), "rb") as f:
+    with open(_staged("ctrl_patched", 1), "rb") as f:
         assert f.read() == b"device_1_data"
-    with open(get_staged_path("ctrl_patched", 2), "rb") as f:
+    with open(_staged("ctrl_patched", 2), "rb") as f:
         assert f.read() == b"device_2_data"
     cleanup_staged("ctrl_patched", 1)
     cleanup_staged("ctrl_patched", 2)
@@ -305,7 +306,7 @@ async def test_talk_apply_stages_sink_and_wrapper(monkeypatch, tmp_path):
     """
     from unittest.mock import AsyncMock, MagicMock
 
-    from petkit_local.patchers.common import TALK_SINK_NAME, get_staged_path
+    from petkit_local.patchers.common import TALK_SINK_NAME
     from petkit_local.web.api import patchers as P
 
     monkeypatch.setattr(P, "detect_patch_storage_dir", AsyncMock(return_value="/system"))
@@ -323,10 +324,10 @@ async def test_talk_apply_stages_sink_and_wrapper(monkeypatch, tmp_path):
                            "http://host/patcher/download/7654", MagicMock(), app)
 
     assert "talk" in P._get_active_patchers(d)
-    # `get_staged_path` returns None once nothing is staged: the sink was staged
+    # `_staged` returns None once nothing is staged: the sink was staged
     # and then cleaned up under THIS device's id, proving the id reached both
     # stage_file and cleanup_staged (the two calls the bug omitted it from).
-    assert get_staged_path(TALK_SINK_NAME, 7654) is None
+    assert _staged(TALK_SINK_NAME, 7654) is None
 
 
 def test_wrapper_all_three():
@@ -482,32 +483,6 @@ def test_ssh_install_commands_use_opt_on_axera():
     assert "/opt/dbkey_ecdsa" in cmd
     assert "/opt/test_case_root" in cmd
     assert "/system/dropbear" not in cmd
-
-
-# --- build_wrapper_upload_cmd ---
-
-def test_upload_cmd_writes_wrapper():
-    cmd = build_wrapper_upload_cmd({"mqtt"})
-    assert APP_INIT_WRAPPER in cmd
-    assert "chmod +x" in cmd
-    assert "printf" in cmd
-    assert "mount --bind /system/ctrl_patched /app/bin/ctrl" in cmd
-
-
-def test_upload_cmd_escapes_single_quotes():
-    cmd = build_wrapper_upload_cmd({"mqtt"})
-    # The wrapper itself shouldn't contain single quotes in its content,
-    # but if it did the escaping would handle it.
-    assert "printf '" in cmd
-
-
-def test_axera_upload_cmd_writes_opt_wrapper():
-    d = Device(device_type="d4sh", petkit_id=7)
-    set_patch_storage_dir(d, "/opt")
-    cmd = build_wrapper_upload_cmd({"cloud"}, d)
-    assert OPT_APP_INIT_WRAPPER in cmd
-    assert "mount --bind /opt/cloud_patched /app/bin/cloud" in cmd
-    assert "/system/app_init.sh" not in cmd
 
 
 # --- build_wrapper_remove_cmd ---
