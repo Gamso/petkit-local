@@ -1,6 +1,7 @@
 import hashlib
 import os
 import tempfile
+from types import SimpleNamespace
 
 from aiohttp.test_utils import TestClient, TestServer
 from yarl import URL
@@ -336,3 +337,55 @@ async def test_a_received_log_is_announced_to_the_panel_with_its_device():
             assert ev[0]["device_id"] == 7
         finally:
             await client.close()
+
+
+# --- the disk is not theirs to fill ---------------------------------------------
+
+def _disk(monkeypatch, *, total, free):
+    usage = SimpleNamespace(total=total, used=total - free, free=free)
+    monkeypatch.setattr("petkit_local.http.bucket.shutil.disk_usage", lambda _path: usage)
+
+
+GB = 1024 ** 3
+
+
+async def test_an_upload_is_refused_when_the_disk_is_nearly_full(tmp_path, monkeypatch):
+    """Nobody has to log in to upload, and the database is on the same disk."""
+    client = await _client(str(tmp_path / "media" / ".raw"))
+    try:
+        _disk(monkeypatch, total=100 * GB, free=GB // 2)
+        for method in ("put", "post"):
+            r = await getattr(client, method)("/t5/1/eventImage/a", data=b"x")
+            # 403, never a 5xx: the device would retry it forever.
+            assert r.status == 403, method
+        assert not (tmp_path / "media").exists()
+
+        _disk(monkeypatch, total=100 * GB, free=GB)
+        r = await client.put("/t5/1/eventImage/a", data=b"x")
+        assert r.status == 200
+    finally:
+        await client.close()
+
+
+async def test_the_reserve_is_smaller_on_a_small_disk(tmp_path, monkeypatch):
+    """5 % of an 8 GB card, so a small install keeps recording."""
+    client = await _client(str(tmp_path))
+    try:
+        _disk(monkeypatch, total=8 * GB, free=int(0.45 * GB))
+        assert (await client.put("/t5/1/eventImage/a", data=b"x")).status == 200
+        _disk(monkeypatch, total=8 * GB, free=int(0.35 * GB))
+        assert (await client.put("/t5/1/eventImage/b", data=b"x")).status == 403
+    finally:
+        await client.close()
+
+
+async def test_a_disk_that_cannot_be_asked_does_not_stop_uploads(tmp_path, monkeypatch):
+    def broken(_path):
+        raise OSError("not supported")
+
+    monkeypatch.setattr("petkit_local.http.bucket.shutil.disk_usage", broken)
+    client = await _client(str(tmp_path))
+    try:
+        assert (await client.put("/t5/1/eventImage/a", data=b"x")).status == 200
+    finally:
+        await client.close()

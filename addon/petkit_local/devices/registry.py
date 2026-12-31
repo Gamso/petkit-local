@@ -18,6 +18,12 @@ from petkit_local.utils.jsonio import atomic_write_json, atomic_write_text, read
 
 log = logging.getLogger(__name__)
 
+#: Devices the network may register. Registering needs no credential, and each
+#: new one is kept forever and rewrites the whole file, so without a bound one
+#: host could grow it without end. No home comes near it. An import from the
+#: panel is the owner's own and is never refused.
+MAX_NETWORK_DEVICES = 64
+
 # Distinguishes "read_json fell back" from "the file legitimately contained
 # null", which no default value can do on its own.
 _UNREADABLE = object()
@@ -289,11 +295,28 @@ class DeviceRegistry(PersistedRegistry):
                  flush_interval: float | None = None) -> None:
         """See `PersistedRegistry.__init__` for the arguments."""
         self._devices: dict[int, Device] = {}
+        self._refused_one = False
         super().__init__(persist_path, flush_interval=flush_interval)
 
     def get(self, petkit_id: int) -> Device | None:
         """The device with this id, or None if it has never signed up."""
         return self._devices.get(petkit_id)
+
+    def admits(self, petkit_id: int) -> bool:
+        """Whether a request from the network may name `petkit_id`: it is known,
+        or there is room for one more (`MAX_NETWORK_DEVICES`).
+
+        The refusal is logged as an error the first time only, because whoever
+        filled the registry can also repeat the request forever.
+        """
+        if petkit_id in self._devices or len(self._devices) < MAX_NETWORK_DEVICES:
+            return True
+        log.log(logging.DEBUG if self._refused_one else logging.ERROR,
+                "Device %d is not registered: %d devices already are, which is the "
+                "limit. Delete the ones you do not own in the panel.",
+                petkit_id, len(self._devices))
+        self._refused_one = True
+        return False
 
     def get_or_create(self, petkit_id: int, device_type: str, **kwargs: Any) -> Device:
         """Return the device for `petkit_id`, registering it on first contact.

@@ -236,7 +236,8 @@ Two rules about placement that the map does not make obvious:
   **Re-check it on EVERY amqtt version change** (a Dependabot bump included): `DeviceBroker`
   overrides four PRIVATE methods written against amqtt 0.12.2 — `_initialize_client_session`,
   `_delete_session`, `_authenticate` and `_handle_disconnect` — wraps
-  `BrokerProtocolHandler.init_from_connect`, and reads `_sessions`, `_stop_handler` and the
+  `BrokerProtocolHandler.init_from_connect`, replaces `stream_connected` (the packet size
+  cap, `CappedReader`), and reads `_sessions`, `_stop_handler` and the
   take-over loop in `_handle_client_session`. Diff those in the new release, and run
   `tests/test_mqtt_takeover.py`, which drives the real broker. The requirement is left at `<1`
   on purpose, so this check is the guard. Once amqtt fixes the take-over upstream, delete

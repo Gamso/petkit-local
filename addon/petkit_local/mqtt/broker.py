@@ -13,6 +13,7 @@ the client that joins them.
 """
 from __future__ import annotations
 
+import asyncio
 import datetime
 import logging
 import os
@@ -22,6 +23,7 @@ import weakref
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
 
+from amqtt.adapters import StreamReaderAdapter, StreamWriterAdapter
 from amqtt.broker import Broker, BrokerConfig
 from amqtt.contexts import ListenerConfig
 from amqtt.mqtt.protocol.broker_handler import BrokerProtocolHandler
@@ -292,6 +294,31 @@ def _install_device_clean_session() -> None:
     _clean_patch_installed = True
 
 
+#: The largest MQTT packet a connection may announce. MQTT allows 256 MB, amqtt
+#: sets no limit and holds the whole of it in memory, and unless `mqtt_strict_auth`
+#: is on anybody on the network may connect. Our own payloads are a few KB.
+MAX_PACKET_BYTES = 1024 * 1024
+
+
+class CappedReader(StreamReaderAdapter):
+    """A connection's reader that ends the connection on an oversized packet.
+
+    Once it has refused one, every later read fails too: what follows is the
+    middle of that packet, not the start of another.
+    """
+
+    _refused = False
+
+    async def read(self, n: int = -1) -> bytes:
+        if n > MAX_PACKET_BYTES and not self._refused:
+            self._refused = True
+            log.warning("MQTT: closing a connection that announced a packet of %d bytes "
+                        "(at most %d)", n, MAX_PACKET_BYTES)
+        if self._refused:
+            raise ConnectionResetError("oversized MQTT packet")
+        return await super().read(n)
+
+
 class DeviceBroker(Broker):
     """amqtt's broker, with a take-over that leaves the NEW connection standing.
 
@@ -358,6 +385,12 @@ class DeviceBroker(Broker):
         self._replacing: dict[str, tuple[Any, bool]] = {}
         #: Handlers whose connection was replaced; their teardown is theirs alone.
         self._superseded: weakref.WeakSet = weakref.WeakSet()
+
+    async def stream_connected(self, reader: asyncio.StreamReader,
+                               writer: asyncio.StreamWriter, listener_name: str) -> None:
+        """A new TCP or TLS connection, read through `CappedReader`."""
+        await self.external_connected(CappedReader(reader), StreamWriterAdapter(writer),
+                                      listener_name)
 
     async def _initialize_client_session(self, *args: Any, **kwargs: Any) -> Any:
         """Read the CONNECT with a device's clean_session forced on (#150)."""

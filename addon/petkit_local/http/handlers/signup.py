@@ -20,7 +20,9 @@ from aiohttp import web
 from petkit_local.devices import payloads
 from petkit_local.ha.timezone_sync import note_reported_offset
 from petkit_local.http.appkeys import DEVICE_TYPE, ON_SIGNUP, REGISTRY
-from petkit_local.http.handlers._common import device_field, device_id, device_serial
+from petkit_local.http.handlers._common import (
+    device_field, device_id, device_serial, no_device_response,
+)
 from petkit_local.utils.coerce import to_float
 
 log = logging.getLogger(__name__)
@@ -110,7 +112,8 @@ async def handle_signup(request: web.Request) -> web.Response:
     and never repaired (`registry.get_or_create` only fills blanks).
 
     Returns:
-        `payloads.to_signup()` for the created or existing device. The one
+        `payloads.to_signup()` for the created or existing device, or an empty
+        result for a new one when the registry is full (`admits`). The one
         endpoint here that answers with an error status: without a usable id
         there is nothing to key a registry entry on, so a 400 is returned rather
         than minting a device under a fabricated id.
@@ -140,6 +143,9 @@ async def handle_signup(request: web.Request) -> web.Response:
         log.warning("Signup from a %s with no id and no MAC; cannot register it",
                     device_type)
         return web.json_response({"error": "missing device id"}, status=400)
+
+    if not registry.admits(petkit_id):
+        return no_device_response()
 
     known = registry.get(petkit_id) is not None
     device = registry.get_or_create(

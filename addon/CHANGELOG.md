@@ -4,6 +4,10 @@
 
 ### Changed
 
+- **Something on the network can no longer fill the server up** (issue #269). An upload
+  is refused once the disk is nearly full (512 MB left, or 5 % of a small disk), at most
+  64 devices can register themselves, and an MQTT message of more than 1 MB closes its
+  connection. A refusal is in the log, and says what to do.
 - **Check for updates says what it waits for** (issue #265). A model with a camera has to
   look for an update by itself once before PetKit can be asked about it. Its page now
   says so before you press, and that a restart is enough, instead of answering with an

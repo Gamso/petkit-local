@@ -16,6 +16,7 @@ import asyncio
 import hashlib
 import logging
 import os
+import shutil
 import time
 from typing import TYPE_CHECKING
 
@@ -31,6 +32,13 @@ if TYPE_CHECKING:
     from petkit_local.web.hub import EventHub
 
 log = logging.getLogger(__name__)
+
+#: Free space an upload may never eat into: this much, or this share of the
+#: disk when that is less (a small SD card). The bucket has no credential, and
+#: the database, the settings and usually Home Assistant live on the same disk.
+#: Retention cannot do this: it leaves alone any raw upload under an hour old.
+MIN_FREE_BYTES = 512 * 1024 * 1024
+MIN_FREE_SHARE = 0.05
 
 
 def create_bucket_app(media_root: str, hub: "EventHub | None" = None,
@@ -220,6 +228,37 @@ def _denied() -> web.Response:
     return web.Response(status=403, text="AccessDenied")
 
 
+def _has_room(root: str, size: int) -> bool:
+    """Whether `size` more bytes under `root` leave the reserve free. Blocking.
+
+    True when the disk cannot be asked: the write itself still fails safely.
+    """
+    while not os.path.isdir(root) and os.path.dirname(root) != root:
+        root = os.path.dirname(root)  # created by the first upload
+    try:
+        usage = shutil.disk_usage(root)
+    except OSError:
+        return True
+    return usage.free - size >= min(MIN_FREE_BYTES, usage.total * MIN_FREE_SHARE)
+
+
+async def _refuse_when_full(request: web.Request, dest: str) -> bool:
+    """Whether to turn this upload away because the disk is nearly full.
+
+    Asked before the body is read. A body sent without a length counts as the
+    most it may be. The refusal is `_denied()`, like a write that ran out of
+    space: a 5xx would have the device retry forever.
+    """
+    size = request.content_length
+    if size is None:
+        size = request.client_max_size
+    if await asyncio.to_thread(_has_room, os.path.dirname(dest), size):
+        return False
+    log.error("BUCKET %s: refused an upload, the disk is nearly full. Free some space or "
+              "lower the media limits in the panel.", request.method)
+    return True
+
+
 def _store_upload_sync(dest: str, body: bytes) -> str:
     """Write `body` to `dest` and return its ETag. Blocking; call in a thread."""
     atomic_write_bytes(dest, body)
@@ -272,7 +311,7 @@ async def handle_put(request: web.Request) -> web.Response:
     # Key first, body second: a rejected key should not cost us up to 50 MB of
     # buffering for a request we are going to throw away.
     dest = _resolve_key(request, for_write=True)
-    if dest is None:
+    if dest is None or await _refuse_when_full(request, dest):
         return _denied()
 
     path = request.match_info["path"]
@@ -304,7 +343,7 @@ async def handle_post(request: web.Request) -> web.Response:
     nothing, since a POST with no object is not an error to OSS.
     """
     dest = _resolve_key(request, for_write=True)
-    if dest is None:
+    if dest is None or await _refuse_when_full(request, dest):
         return _denied()
 
     path = request.match_info["path"]
