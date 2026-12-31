@@ -1,10 +1,12 @@
 # Camera
 
 Apply **Local Camera Streaming** and the bundled go2rtc republishes the
-feed as RTSP. The address appears on that patcher's card in the panel and as the
+feed as RTSP. The address appears on the device's **Camera** tab in the panel and as the
 `Camera Stream URL` sensor — copy it from one of those rather than typing it,
 because the hostname depends on how this was installed. Paste it into a
 **Generic Camera** in Home Assistant.
+
+![A device's Camera tab, with the address to copy](../assets/panel-camera.png)
 
 Worth knowing:
 

@@ -7,6 +7,8 @@ misbehaves. Both are off by default, and are set in the panel only.
 
 Turn it on under **Settings → PetKit cloud**.
 
+![Settings, PetKit cloud: proxy mode and what it blocks](../assets/panel-proxy-mode.png)
+
 Proxy mode forwards every request to the real PetKit API and answers the device with the
 cloud's own reply, so both the payloads and the firmware's reaction to them are observable. Shell
 commands, firmware pushes, credentials and anything else that would hand the device back to PetKit
@@ -29,10 +31,12 @@ With proxy mode on, a camera can be given PetKit's pets or petkit-local's: see
 
 ## Recording the traffic
 
-Turning on **Record all traffic to files** (same page) records raw payloads to
-`/data/capture/*.jsonl`. That is the single most useful thing to attach when
-something is wrong for a device model this project has not verified — see
-[Supported devices](supported-devices.md) for which those are.
+Turning on **Record all traffic to files**, under **Maintenance → Live traffic**,
+records raw payloads to `/data/capture/*.jsonl`. That is the single most useful
+thing to attach when something is wrong for a device model this project has not
+verified — see [Supported devices](supported-devices.md) for which those are.
+
+![Maintenance, Live traffic: the messages as they come, and the recording below](../assets/panel-capture.png)
 
 It stops by itself after 24 hours or at 500 MB, whichever comes first. Both can
 be changed next to the switch, up to "Never" and "No limit". The time goes on

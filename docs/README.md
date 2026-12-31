@@ -17,3 +17,6 @@
 
 The options and the ports are in [addon/DOCS.md](../addon/DOCS.md), which Home Assistant
 shows in the app's Documentation tab.
+
+The screenshots show an invented home: its devices, addresses and serials are made up, and
+its cats are drawings.

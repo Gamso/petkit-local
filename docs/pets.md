@@ -2,6 +2,8 @@
 
 How petkit-local knows which cat it was: by its face, or by its weight.
 
+![The Pets page: meals, visits, weight and photos of each cat](../assets/panel-pets.png)
+
 ## Recognition by the camera
 
 A camera that recognises pets on its own asks for the pets to look for, with

@@ -16,6 +16,8 @@ until you choose one.
 
 ## Setting it up
 
+![Settings, Phone app access: the password and the signed-in phones](../assets/panel-phone-app.png)
+
 1. **Set a password** in the panel, **Settings → Phone app access** (at least 8
    characters). The panel is the only place to set it, and the way back in if
    it is forgotten: setting it again there never asks for the old one.

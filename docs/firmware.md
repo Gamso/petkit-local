@@ -11,6 +11,8 @@ card for each one that rebuilds the firmware with that certificate swapped
 for one this app holds the key to — PetKit's own image, otherwise byte for
 byte — and flashes it over the air, the way the device takes any update.
 
+![The card of a Pura Max 2 that has not been patched yet](../assets/panel-firmware-patch.png)
+
 1. **Fetch from PetKit.** Asks PetKit, signed as the device, for its model's
    current firmware, and keeps both PetKit's image and the patched one. It
    needs the signing secret PetKit knows for this device: one it learned
@@ -53,6 +55,8 @@ own risk, like every patch.
 **Devices → a device → Advanced → Check for updates** asks PetKit which firmware it
 lists for that device and compares it with the one the device runs. PetKit is asked
 once per press, never on a schedule, and nothing is downloaded or installed.
+
+![A device's Advanced tab, with Check for updates](../assets/panel-firmware-check.png)
 
 An official update can remove the patches applied to a device, or stop it from
 talking to petkit-local, so petkit-local never installs one by itself.

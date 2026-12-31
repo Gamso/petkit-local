@@ -17,6 +17,8 @@ it registers itself.
 
 ## Over Bluetooth
 
+![The Add a device page](../assets/panel-add-device.png)
+
 **Devices → Add a device** hands a device its Wi-Fi credentials, a custom `apiServers`
 URL and a timezone — which is the only way a device ever gets one, so a box
 provisioned without it stamps UTC onto its video until it is re-provisioned.
