@@ -143,6 +143,37 @@ _ADDRESS_KEY_RE = re.compile(
 #: the device on the `mqttHost` it was handed beside it.
 _IP_KEY_RE = re.compile(r"ip(?:s|address(?:es)?)?$", re.IGNORECASE)
 
+#: Every key a rule looks up, by its lower-cased name.
+_RULE_KEYS = {name.lower(): name for name in (
+    "user_cmd", "run_cmd",
+    *_OTA_EXPLICIT_KEYS, *_OTA_URL_KEYS, *_OTA_SIBLING_KEYS, *_SERVER_KEYS,
+    *_MQTT_CRED_KEYS, *_MQTT_TRIGGER_KEYS, "iotPlatform", "regionId", "iotInstanceId",
+    "capability", "cycleType", "primaryParUrl", "capacity", "indate",
+    "cloudProduct", "workIndate", "secret", "signupAt", "id", "sn",
+    "timezone", "locale", "discern",
+)}
+
+
+def canonical_keys(node: Any) -> Any:
+    """`node` with every key a rule reads spelled the way the rule spells it.
+
+    cJSON, which the firmware parses with, looks a key up whatever its case and
+    ends a name at a NUL, so `User_Cmd` is `user_cmd` to it and was nothing to
+    the rules. Renaming changes nothing for such a reader. Of two spellings of
+    one key the first stays, the one it would have found. Other keys are left as
+    they are.
+    """
+    if isinstance(node, list):
+        return [canonical_keys(item) for item in node]
+    if not isinstance(node, dict):
+        return node
+    out: dict[str, Any] = {}
+    for key, value in node.items():
+        name = _RULE_KEYS.get(key.split("\0", 1)[0].lower(), key)
+        if name not in out:
+            out[name] = canonical_keys(value)
+    return out
+
 
 # --- the rules --------------------------------------------------------------
 
