@@ -104,7 +104,7 @@ services:
       # the panel (Setup -> Phone app access), and refuses everything until
       # then. Publish it only for the reverse proxy or tunnel that the phone
       # reaches it through -- bound to 127.0.0.1 if that proxy runs here.
-      # Never expose the panel or port 80 instead. See DOCS.md, "The phone app".
+      # Never expose the panel or port 80 instead. See docs/phone-app.md.
       # - "127.0.0.1:8097:8097"
 
       # 1883 (plain MQTT) is deliberately NOT published. It is the internal
@@ -118,7 +118,7 @@ services:
       # directory to browse them from HA, or leave it local.
       - ./media:/media/petkit
       # Reading a CTW3 fountain with this machine's own Bluetooth: the host's
-      # Bluetooth service. See DOCS.md, "The server's own Bluetooth".
+      # Bluetooth service. See docs/bluetooth.md.
       # - /run/dbus:/run/dbus:ro
 
     # Every flag below can be an environment variable instead: PETKIT_ and its

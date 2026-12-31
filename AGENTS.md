@@ -23,6 +23,10 @@ supported, not a fallback.
 `ARCHITECTURE.md` is the map: what each package owns, and how a device request travels through
 them. Read it first — this file assumes it.
 
+What a user reads is in `docs/`, one page per subject, and the README only points there.
+`addon/DOCS.md` keeps the options and the ports, because Home Assistant shows that file and no
+other; its links to `docs/` are absolute for the same reason.
+
 Two rules about placement that the map does not make obvious:
 
 - `devices` depends only on `events` and `utils`. "Which entities does this device publish" is an

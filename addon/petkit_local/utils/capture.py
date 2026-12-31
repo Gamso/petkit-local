@@ -24,7 +24,7 @@ can contain:
 mode is enough for someone else to talk to PetKit's cloud as you.
 
 Anything that offers a capture to a user — the panel's Live traffic page, the README's
-contributing section — has to say so, because "attach your capture to the issue"
+contributing section, docs/proxy-mode.md — has to say so, because "attach your capture to the issue"
 is otherwise an instruction to publish all of the above.
 
 Nothing here stops a capture. `web/capture_guard.py` does, at the limits below.

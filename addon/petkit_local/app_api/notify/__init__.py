@@ -14,6 +14,6 @@
 
 The phone receives them over the app's own connection to the app API, with
 nothing else to run, or through the UnifiedPush distributor it registered (see
-DOCS.md). The only outbound calls are POSTs to the endpoints the phones
+docs/phone-app.md). The only outbound calls are POSTs to the endpoints the phones
 registered — never anything of PetKit's.
 """
