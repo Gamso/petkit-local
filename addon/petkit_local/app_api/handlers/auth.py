@@ -4,7 +4,8 @@ Login and the in-app password change both check a password, so both go
 through the same throttle, charged to the same address (`throttle.py`): a
 stolen session token must not become a way to guess the current password at
 full speed. The throttle is asked BEFORE the password is hashed, so a locked
-address costs nothing.
+address costs nothing, and it holds the attempt until it is judged, so many
+sent at once get one answer and not one each.
 
 Nothing here logs a password or a token. A failed login is logged with the
 address it was charged to, because that is what an owner reading the log
@@ -37,22 +38,26 @@ async def _check_password(request: web.Request, password: object, what: str) -> 
     """Verify `password` under the throttle, or raise the refusal.
 
     Raises:
-        ApiError: 429 while the address is locked out, 401 for a wrong one
+        ApiError: 429 while the address is locked out or another attempt of
+            its own is being checked, 401 for a wrong one
             (with the lockout it earned in `Retry-After`).
     """
     auth = request.app[AUTH]
     throttle = request.app[THROTTLE]
     address = client_address(request, auth.trusted_networks)
-    wait = throttle.retry_after(address)
+    wait = throttle.begin(address)
     if wait > 0:
         raise _too_many(wait)
-    if not await auth.verify_password(password):
-        delay = throttle.failure(address)
-        log.warning("app API: wrong password on %s from %s (locked out for %.0f s)",
-                    what, address or "?", delay)
-        raise ApiError(401, "invalid_password", "wrong password",
-                       {"Retry-After": str(max(1, math.ceil(delay)))})
-    throttle.success(address)
+    try:
+        if not await auth.verify_password(password):
+            delay = throttle.failure(address)
+            log.warning("app API: wrong password on %s from %s (locked out for %.0f s)",
+                        what, address or "?", delay)
+            raise ApiError(401, "invalid_password", "wrong password",
+                           {"Retry-After": str(max(1, math.ceil(delay)))})
+        throttle.success(address)
+    finally:
+        throttle.end(address)
 
 
 @credentials
