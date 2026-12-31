@@ -664,8 +664,8 @@ function facesOnDevice(d, ourFaceIds) {
   const cached = (d.state || {}).discernPic;
   if (!Array.isArray(cached)) return '';
   if (!cached.length)
-    return `<p class="sub">No mugshots cached on the device yet. It re-reads them at boot and
-      about once an hour; a reboot forces it.</p>`;
+    return `<p class="sub">No mugshots cached on the device yet. It is asked to fetch them as
+      soon as they change; restarting it does the same.</p>`;
   // Comparing against our own ids is the whole value of this readback: matching
   // ids prove the device took OUR mugshots, foreign ones say it is still
   // matching against PetKit's — which is exactly what proxy mode serves it.

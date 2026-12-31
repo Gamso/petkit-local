@@ -1236,8 +1236,8 @@ paths:
       operationId: setPetsSource
       summary: Choose whose pets a device recognises while proxy mode is on.
       description: |
-        Applies at each device's next `dev_discern_pic` (a camera asks at boot and
-        about hourly), and survives a restart. The panel shows and changes the same
+        Applies at each device's next `dev_discern_pic` (a camera asks at boot, some
+        models also about hourly), and survives a restart. The panel shows and changes the same
         setting (Setup -> Settings, while proxy mode is on). The device replaces the
         faces it learned from the other set with these; visits recorded before keep
         their pet.
@@ -2694,9 +2694,10 @@ components:
         waiting_for:
           type: array
           description: |
-            The pet's devices that recognise pets and do not hold it yet. A device re-reads
-            its photos at boot and about once an hour, so a new one waits up to that long;
-            one still waiting after that was not taken. A device that cannot recognise
+            The pet's devices that recognise pets and do not hold it yet. A device is asked
+            to fetch its photos as soon as they change, at its next heartbeat when it has
+            no MQTT session; one still waiting some minutes later was not taken, or the
+            device is off. A device that cannot recognise
             pets is in neither list.
           items: { type: integer }
 

@@ -58,7 +58,7 @@ function photosStatus(faces, ds) {
   const by = joined(faces.flatMap(f => (f.accepted_by || []).map(id => deviceName(ds, id))));
   if (waiting.length) {
     const who = joined(waiting.flatMap(f => f.waiting_for.map(id => deviceName(ds, id))));
-    return `<span class="badge warn" title="Not in the device's readback yet. A device on MQTT is asked to re-read its mugshots as soon as they change; otherwise it does at boot and about once an hour.">${waiting.length} waiting for ${esc(who)}</span>`;
+    return `<span class="badge warn" title="Not in the device's readback yet. It is asked to fetch them as soon as they change, and does so again when it restarts.">${waiting.length} waiting for ${esc(who)}</span>`;
   }
   return by
     ? `<span class="badge ok" title="The device reports holding them">All ${faces.length} accepted by ${esc(by)}</span>`

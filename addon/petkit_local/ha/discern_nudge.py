@@ -1,15 +1,17 @@
 """Tell a camera its faces changed, so it fetches them now (issue #174).
 
-A camera reads the faces it recognises (`dev_discern_pic`) on its own: at boot,
-then about hourly. Until this module, a pet or a photo added, moved or removed
-in the panel or the app reached it only then. `ha/commands.py::discern_refresh`
-is the command that makes it ask at once; this module decides when to send it.
+A camera reads the faces it recognises (`dev_discern_pic`) on its own at boot,
+and some models about hourly after that. Until this module, a pet or a photo
+added, moved or removed in the panel or the app reached it only then.
+`ha/commands.py::discern_refresh` is the command that makes it ask at once; this
+module decides when to send it.
 
 Two rules:
 
-* **Over MQTT only.** A device on HTTP is not polling for this, and the
-  heartbeat queue would deliver it no sooner than the device's own request.
-  A device with no live session, or one that does no recognition, is skipped.
+* **Over either transport.** Published to a device on MQTT, queued for the next
+  heartbeat of one on HTTP. A YumShare Solo 2 on HTTP (D4H, fw 876) had still
+  not fetched a new pet's photos after two days, and asked for them 58 ms after
+  the heartbeat that carried this (issue #300). A device that does no recognition is skipped.
 * **Once per burst.** A cloud import adds several pets and photos in a row, and
   every nudge makes the device download all its photos again. Requests are
   gathered for `DEBOUNCE_SECONDS` and each device is sent one.
@@ -25,6 +27,7 @@ import logging
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
+from petkit_local.ha.command_router import deliver_command
 from petkit_local.ha.commands import discern_refresh
 
 if TYPE_CHECKING:
@@ -39,23 +42,18 @@ DEBOUNCE_SECONDS = 2.0
 
 
 async def nudge_now(device: Device, sink: Any, hub: EventHub | None = None) -> bool:
-    """Send one device the nudge, if it can use it. True when it was published.
+    """Send one device the nudge. False when it does no recognition.
 
     `sink` is the MQTT bridge (`publish_to_device`), or None when MQTT is off.
-    A failed publish is logged and dropped: the device's own hourly request
-    still brings the change, so there is nothing to queue.
+    Never raises, since a nudge must not fail a pet edit: `deliver_command`
+    queues what it could not publish.
     """
-    if sink is None or not device.mqtt_connected or not device.supports_ai:
+    if not device.supports_ai:
         return False
     suffix, envelope = discern_refresh()
-    try:
-        await sink.publish_to_device(device, suffix, envelope)
-    except Exception as e:  # noqa: BLE001 - a nudge must never fail a pet edit
-        log.warning("Could not ask device %d to fetch its faces again: %s",
-                    device.petkit_id, e)
-        return False
+    delivered = await deliver_command(device, suffix, envelope, sink)
     if hub is not None:
-        hub.record_command(device.petkit_id, "mqtt", f"{suffix} discern_get=1")
+        hub.record_command(device.petkit_id, delivered, f"{suffix} discern_get=1")
     return True
 
 

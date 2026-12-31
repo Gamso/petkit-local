@@ -263,7 +263,7 @@ def build_services(config: Config, args: argparse.Namespace) -> Services:
         ha_publisher.set_command_sink(mqtt_bridge)
 
     # A pet or photo changed in the panel or the app: ask the cameras it
-    # touches to fetch their faces now, over MQTT (#174).
+    # touches to fetch their faces now (#174).
     pet_registry.set_change_listener(DiscernNudger(registry, mqtt_bridge, hub).request)
 
     app = create_app(registry, app_config)

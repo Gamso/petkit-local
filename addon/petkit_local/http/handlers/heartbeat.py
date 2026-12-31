@@ -49,7 +49,7 @@ from typing import TYPE_CHECKING, Any
 
 from aiohttp import web
 
-from petkit_local.devices.base import QUEUED_AT_KEY
+from petkit_local.devices.base import QUEUED_AT_KEY, REFRESH_SERVICES
 from petkit_local.http.appkeys import EVENT_HUB, REGISTRY
 from petkit_local.http.handlers._common import request_device
 from petkit_local.http.presence import remember_heartbeat
@@ -136,12 +136,14 @@ def still_wanted(device: Device, cmds: list[Any], hub: Any = None) -> list[Any]:
     Only commands stamped by `Device.queue_command` are judged; anything else
     (a patcher's `run_cmd` string, a firmware job's trigger) passes through.
 
-      * A one-shot ACTION — every service but `property/set` — older than
+      * A one-shot ACTION — every other service — older than
         `ACTION_TTL_SECONDS` is dropped, and said so at WARNING and in the
         panel's log: it was wanted then, not now.
       * A SETTINGS write is never dropped for age: the value is still the one
         the user chose, and HA already shows it. Earlier writes of a field a
         later one sets again are collapsed into the later one.
+      * A REFRESH (`REFRESH_SERVICES`) is never dropped for age either: a
+        camera back from a long outage still has to fetch what changed.
 
     Synchronous, like everything between `pop_commands` and the reply (see
     `carries_commands`). The pop has already happened, so a command dropped
@@ -152,7 +154,8 @@ def still_wanted(device: Device, cmds: list[Any], hub: Any = None) -> list[Any]:
     kept = []
     for cmd in cmds:
         queued_at = cmd.get(QUEUED_AT_KEY) if isinstance(cmd, dict) else None
-        if queued_at is None or _is_settings_write(cmd):
+        if (queued_at is None or _is_settings_write(cmd)
+                or _named_service(cmd) in REFRESH_SERVICES):
             kept.append(cmd)
             continue
         age = now - queued_at

@@ -292,7 +292,7 @@ const PETS_SOURCES = [
 function petsSource(current, writable) {
   const chosen = current === 'local' ? 'local' : 'petkit';
   return `<p class="sub" style="margin-top:14px">Pets for recognition${help(
-    'Which pets a camera with recognition matches its visits against. It replaces the faces it learned at its next request for them (at boot, then about hourly). Visits already recorded keep their pet: a pet imported from PetKit answers to both ids.',
+    'Which pets a camera with recognition matches its visits against. It replaces the faces it learned at its next request for them: press Restart on its page to have it ask now. Visits already recorded keep their pet: a pet imported from PetKit answers to both ids.',
   )}</p>
     <div class="ctrls">
       ${PETS_SOURCES.map(
