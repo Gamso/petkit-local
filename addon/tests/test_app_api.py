@@ -8,7 +8,7 @@ What is being held here, in the order the issue that introduced it asks:
   change, or 90 idle days — measured on a fake clock, not slept through;
 * the app may change the password only with the current one, which revokes
   every other session; a reset from the panel revokes them all;
-* `X-Forwarded-For` / `CF-Connecting-IP` count only from a trusted proxy;
+* `X-Forwarded-For` / `CF-Connecting-IP` count only for who passed them on;
 * nothing of the panel or the device API answers on the app listener, and
   nothing of the app API answers on theirs;
 * media cannot be read outside the media tree;
@@ -42,7 +42,9 @@ from petkit_local.app_api.handlers import timeline as timeline_handlers
 from petkit_local.app_api.handlers.meta import OPENAPI_PATH
 from petkit_local.app_api.middleware import CREDENTIALS, PUBLIC, access_of
 from petkit_local.app_api.server import PREFIX, ROUTES, create_app_api
-from petkit_local.app_api.throttle import LoginThrottle, client_address, parse_networks
+from petkit_local.app_api.throttle import (
+    CLOUDFLARE_NETWORKS, LoginThrottle, client_address, parse_ip, parse_networks,
+)
 from petkit_local.devices.registry import DeviceRegistry
 from petkit_local.http.appkeys import APP_API_RUNNER
 from petkit_local.http.server import create_app
@@ -431,7 +433,8 @@ def _request_from(peer: str, headers: dict[str, str]) -> web.Request:
                                transport=Transport())
 
 
-def test_forwarded_headers_are_ignored_from_a_peer_that_is_not_trusted():
+def test_forwarded_headers_are_ignored_from_a_caller_on_the_internet():
+    """Nobody passed them on: the caller wrote them."""
     forged = {"X-Forwarded-For": "1.2.3.4", "CF-Connecting-IP": "5.6.7.8"}
     assert client_address(_request_from("203.0.113.9", forged), []) == "203.0.113.9"
     trusted = parse_networks(["10.0.0.0/8"])
@@ -507,44 +510,82 @@ def test_an_old_failure_leaves_room_under_the_ceiling():
     assert throttle.begin("192.0.2.9") > 0
 
 
-def test_a_trusted_proxy_names_the_client():
-    trusted = parse_networks(["10.0.0.0/8", "172.16.0.5"])
-    # CF-Connecting-IP first: Cloudflare overwrites it.
-    assert client_address(_request_from("10.1.1.1", {"CF-Connecting-IP": "5.6.7.8",
-                                                     "X-Forwarded-For": "1.2.3.4"}),
-                          trusted) == "5.6.7.8"
-    # Otherwise the right-most hop no trusted proxy accounts for; whatever the
-    # client wrote to its left is not believed.
-    xff = {"X-Forwarded-For": "6.6.6.6, 198.51.100.4, 172.16.0.5"}
-    assert client_address(_request_from("10.1.1.1", xff), trusted) == "198.51.100.4"
-    # Garbage stops the walk; the proxy itself is charged.
-    assert client_address(_request_from("10.1.1.1", {"X-Forwarded-For": "1.2.3.4, junk"}),
-                          trusted) == "10.1.1.1"
-    # IPv4-mapped IPv6 peers are matched as IPv4.
-    assert client_address(_request_from("::ffff:10.2.2.2", {"CF-Connecting-IP": "5.6.7.8"}),
-                          trusted) == "5.6.7.8"
+VISITOR = "203.0.113.9"
+VISITOR_6 = "2001:db8::9"
+EDGE = "172.70.1.2"  # one of Cloudflare's
+TUNNEL = "192.168.1.30"
 
 
-async def test_forged_forwarding_does_not_dodge_the_lockout(ready: Env):
-    """Untrusted: every attempt is charged to the real peer, whatever it claims."""
-    r = await ready.client.post(f"{PREFIX}/auth/login", json={"password": "wrong-wrong"},
-                                headers={"X-Forwarded-For": "1.1.1.1"})
-    assert r.status == 401
-    r = await ready.client.post(f"{PREFIX}/auth/login", json={"password": PASSWORD},
-                                headers={"X-Forwarded-For": "2.2.2.2",
-                                         "CF-Connecting-IP": "3.3.3.3"})
-    assert r.status == 429
+@pytest.mark.parametrize("peer,forwarded,cloudflare,expected", [
+    pytest.param(VISITOR, None, None, VISITOR, id="no-proxy"),
+    pytest.param("192.168.1.10", None, None, "192.168.1.10", id="no-proxy-from-home"),
+    pytest.param("192.168.1.10", VISITOR, None, VISITOR, id="proxy"),
+    pytest.param("::ffff:172.18.0.5", VISITOR_6, None, VISITOR_6, id="proxy-ipv6-visitor"),
+    pytest.param("172.18.0.5", f"{VISITOR}, 192.168.1.10", None, VISITOR, id="two-proxies"),
+    pytest.param("172.18.0.5", f"{VISITOR}, {EDGE}", VISITOR, VISITOR, id="cloudflare-proxy"),
+    pytest.param("172.18.0.5", EDGE, VISITOR, VISITOR, id="cloudflare-proxy-that-replaces"),
+    pytest.param("172.18.0.5", VISITOR, VISITOR, VISITOR, id="cloudflare-proxy-that-resolves"),
+    pytest.param(EDGE, VISITOR, VISITOR, VISITOR, id="cloudflare-alone"),
+    pytest.param(TUNNEL, VISITOR, VISITOR, VISITOR, id="tunnel"),
+    pytest.param("172.18.0.5", f"{VISITOR}, {TUNNEL}", VISITOR, VISITOR, id="tunnel-proxy"),
+    pytest.param("172.18.0.5", "192.168.1.77", None, "192.168.1.77", id="proxy-from-home"),
+])
+def test_the_visitor_is_found_with_nothing_to_set(peer, forwarded, cloudflare, expected):
+    headers = {"X-Forwarded-For": forwarded, "CF-Connecting-IP": cloudflare}
+    request = _request_from(peer, {k: v for k, v in headers.items() if v})
+    assert client_address(request, []) == expected
 
 
-async def test_behind_a_trusted_proxy_each_client_has_its_own_lockout(ready: Env):
-    await ready.auth.set_trusted_proxies(["127.0.0.1", "::1"])
-    r = await ready.client.post(f"{PREFIX}/auth/login", json={"password": "wrong-wrong"},
-                                headers={"X-Forwarded-For": "1.1.1.1"})
-    assert r.status == 401
-    r = await ready.client.post(f"{PREFIX}/auth/login", json={"password": PASSWORD},
-                                headers={"X-Forwarded-For": "1.1.1.1"})
-    assert r.status == 429
-    assert await ready.login(headers={"X-Forwarded-For": "2.2.2.2"})
+@pytest.mark.parametrize("peer,forwarded,expected", [
+    pytest.param(VISITOR, "6.6.6.6", VISITOR, id="no-proxy"),
+    pytest.param("172.18.0.5", f"6.6.6.6, {VISITOR}", VISITOR, id="proxy"),
+    pytest.param("172.18.0.5", f"6.6.6.6, {EDGE}, {VISITOR}", VISITOR, id="around-cloudflare"),
+    pytest.param("172.18.0.5", f"6.6.6.6, 10.0.0.1, {VISITOR}", VISITOR, id="as-if-local"),
+    # Cloudflare's own VPN, which anybody can use: not where it proxies from.
+    pytest.param("172.18.0.5", "104.28.1.1", "104.28.1.1", id="cloudflare-warp"),
+    pytest.param("172.18.0.5", "6.6.6.6, junk", "172.18.0.5", id="garbage"),
+    pytest.param("172.18.0.5", "", "172.18.0.5", id="proxy-that-says-nothing"),
+])
+def test_an_invented_address_is_not_believed(peer, forwarded, expected):
+    """What the visitor wrote is to the left of who passed it on, and
+    `CF-Connecting-IP` means nothing from anyone but Cloudflare."""
+    headers = {"X-Forwarded-For": forwarded, "CF-Connecting-IP": "5.5.5.5"}
+    assert client_address(_request_from(peer, headers), []) == expected
+
+
+def test_cloudflare_without_a_usable_header_is_charged_itself():
+    for value in ("junk", "", "1.2.3.4, 5.6.7.8"):
+        assert client_address(_request_from(EDGE, {"CF-Connecting-IP": value}), []) == EDGE
+
+
+def test_a_proxy_on_a_public_address_has_to_be_listed():
+    proxy = "198.51.100.4"
+    request = _request_from(proxy, {"X-Forwarded-For": f"6.6.6.6, {VISITOR}"})
+    assert client_address(request, []) == proxy
+    assert client_address(request, parse_networks([proxy])) == VISITOR
+
+
+def test_cloudflares_published_addresses_are_all_there():
+    assert len(CLOUDFLARE_NETWORKS) == 22
+    for ours in ("104.28.0.1", "8.8.8.8", "10.0.0.1"):
+        assert not any(parse_ip(ours) in net for net in CLOUDFLARE_NETWORKS)
+
+
+async def test_behind_a_proxy_each_visitor_has_its_own_lockout(ready: Env):
+    """The test client calls from this machine, as a proxy on it would."""
+    async def login(password, headers):
+        r = await ready.client.post(f"{PREFIX}/auth/login", json={"password": password},
+                                    headers=headers)
+        return r.status
+
+    stranger = {"X-Forwarded-For": VISITOR}
+    assert await login("wrong-wrong", stranger) == 401
+    assert await login(PASSWORD, stranger) == 429
+    # An invented name changes nothing, wherever it is written.
+    assert await login(PASSWORD, {**stranger, "CF-Connecting-IP": "3.3.3.3"}) == 429
+    assert await login(PASSWORD, {"X-Forwarded-For": f"2.2.2.2, {VISITOR}"}) == 429
+    # And the owner is not the stranger.
+    assert await ready.login(headers={"X-Forwarded-For": "198.51.100.20"})
 
 
 # --- isolation ------------------------------------------------------------------

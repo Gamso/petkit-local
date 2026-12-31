@@ -81,10 +81,10 @@ function render(a) {
     }
     ${kindSwitches(a.notify_kinds)}
     <label class="mut" style="display:block;margin-top:14px">Trusted reverse proxies${help(
-      'Addresses or CIDRs, comma-separated. Only a request arriving FROM one of these may name the real client in X-Forwarded-For or CF-Connecting-IP — that is the address failed logins are counted against. Leave empty if nothing sits in front of the app port; anyone else sending those headers is ignored.',
+      'Usually empty. Wrong passwords are counted per visitor, and a proxy on your own network, Cloudflare and a Cloudflare Tunnel are recognised by themselves. List a proxy only if it reaches this server from a public address, such as a rented server: addresses or CIDRs, comma-separated.',
     )}</label>
     <span class="cn" style="display:flex;gap:6px;margin-top:4px">
-      <input id="appProxies" value="${esc((a.trusted_proxies || []).join(', '))}" placeholder="e.g. 172.30.32.0/23, 192.168.1.10">
+      <input id="appProxies" value="${esc((a.trusted_proxies || []).join(', '))}" placeholder="only for a proxy outside your network">
       <button class="mini" data-action="app-save-proxies">Set</button></span>`;
 }
 
