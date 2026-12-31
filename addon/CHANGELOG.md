@@ -13,6 +13,11 @@
   `nas` or `nas.local`, Home Assistant's sidebar and the host of `api_url` work as before.
   **If you open port 8099 under a public name of your own, add it to `panel_hosts`**
   (`--panel-hosts` outside Home Assistant).
+- **Uploads still waiting to be sorted are no longer readable** (issue #281) through the
+  panel or the phone app. Anyone on the network can send one, and a web page among them
+  would have run as the panel.
+- **Proxy mode's filter reads PetKit's answers as the device does** (issue #283). A
+  command written with other capitals, or followed by stray text, went through.
 
 ## 2.8.0 — 2026-12-30
 
