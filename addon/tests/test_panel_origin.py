@@ -173,3 +173,36 @@ async def test_a_json_body_must_be_declared_as_json(content_type):
         assert r.status == 200
     finally:
         await c.close()
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="known limit: SECURITY.md, DNS rebinding")
+@pytest.mark.parametrize("method,path", [("get", "/api/ble"), ("post", "/api/settings")])
+async def test_a_foreign_host_name_is_refused(method, path):
+    """A site whose own name points at the panel's address is same-origin for
+    the browser: `Origin` and `Host` agree, and both are the attacker's. Only
+    refusing a `Host` that is not ours can tell. Nothing does yet; `strict`
+    makes this fail the day something does, so the mark goes with the gap."""
+    c, live = await _client()
+    try:
+        r = await c.request(method, path, json={"proxy_mode": True},
+                            headers={"Host": "evil.example:8099",
+                                     "Origin": "http://evil.example:8099"})
+        assert r.status == 403
+        assert live["proxy_mode"] is False
+    finally:
+        await c.close()
+
+
+@pytest.mark.parametrize("host", ["192.0.2.7:8099", "[2001:db8::7]:8099", "localhost:8099",
+                                  "nas:8099", "nas.local:8099", "petkit.lan"])
+async def test_the_names_a_home_uses_reach_the_panel(host):
+    """What a check on `Host` must go on letting in."""
+    c, live = await _client()
+    try:
+        r = await c.post("/api/settings", json={"proxy_mode": True},
+                         headers={"Host": host, "Origin": f"http://{host}"})
+        assert r.status == 200
+        assert live["proxy_mode"] is True
+    finally:
+        await c.close()
