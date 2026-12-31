@@ -6,6 +6,7 @@ import logging
 import os
 import re
 import tempfile
+import threading
 from pathlib import Path
 from urllib.parse import urljoin
 
@@ -1075,6 +1076,35 @@ async def test_capture_read_tails_file_and_reports_full_total():
             assert body2["total"] == 10 and len(body2["records"]) == 10
         finally:
             await c.close()
+
+
+async def test_a_capture_is_read_off_the_loop(monkeypatch, tmp_path):
+    """Nothing prunes a capture file, and all of it is read to count its lines:
+    on the loop, opening one held up every device's request."""
+    from petkit_local.web.api import logs
+    (tmp_path / "http.jsonl").write_text('{"i": 1}\nnot json\n')
+    seen = []
+
+    def spy(path, limit, read=logs._capture_tail):
+        seen.append(threading.get_ident())
+        return read(path, limit)
+
+    monkeypatch.setattr(logs, "_capture_tail", spy)
+    app, reg, hub = _panel(cfg=_capture_cfg(tmp_path))
+    c = await _mk_client(app)
+    try:
+        r = await c.get("/api/capture/http.jsonl")
+        assert await r.json() == {"records": [{"i": 1}, {"raw": "not json"}], "total": 2}
+        assert seen and threading.get_ident() not in seen
+
+        def gone(path, limit):
+            raise OSError("gone")
+
+        monkeypatch.setattr(logs, "_capture_tail", gone)
+        r = await c.get("/api/capture/http.jsonl")
+        assert (r.status, await r.json()) == (500, {"error": "gone"})
+    finally:
+        await c.close()
 
 
 def test_capture_path_helper_contains_and_filters():
