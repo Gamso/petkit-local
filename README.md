@@ -1,173 +1,105 @@
 # PetKit Local
 
-> [!NOTE]
-> **This is a fork** of [alex-so-3/petkit-local](https://github.com/alex-so-3/petkit-local),
-> continued from its 2.1.0 release (August 2026), which upstream has not released past. Versions
-> 2.1.1 to 2.2.x were June's fork (since deleted, its changes kept here); 2.3.0 onward are
-> published from here as `ghcr.io/gamso/petkit-local`, and the add-on repository URL below points
-> here.
->
-> On top of upstream 2.1.0, in short:
->
-> - **ESP32 devices (T3, T4, D4) run on HTTP out of the box, and on MQTT once patched**: the
->   **Maintenance → Patches** page swaps their CA over OTA (see [DOCS](addon/DOCS.md#networking)).
-> - **An API for the [Android app](https://github.com/Gamso/petkit-local-android)**, with push
->   notifications.
-> - **Bluetooth accessories through their parent**: CTW3 and W5 fountains and the Pura Air K3; a
->   CTW3's drink history is synced by the phone, or read by the server's own Bluetooth.
-> - **Cameras**: live view and two-way talk, camera moves, and facial recognition with your own
->   photos.
-> - **Upstream pull requests merged or adapted** (numbered as in alex-so-3's repository): #26,
->   #27, #28, #29, #30, #31, #32, #39, #40, #41, #42, #43 and #60.
->
-> Details and evidence are in the [changelog](addon/CHANGELOG.md). Issues about this fork belong
-> here, not upstream.
+**Your PetKit litter box, feeder or fountain, without PetKit's cloud.**
 
-PetKit's devices route everything through PetKit's servers: the app, the history, the notifications,
-and the video from inside your home. This is a stand-in for those servers that runs on your own
-machine. Your device connects to it the same way it connected to them and behaves the same, except
-that what it records now stays with you. It works with the internet unplugged, and Home Assistant is
-supported but not required.
+PetKit's devices send everything through PetKit's servers: the history, the notifications, and the
+video from inside your home. petkit-local stands in for those servers on your own machine. Your
+devices behave the same, but what they record stays with you. It works with the internet unplugged,
+with or without Home Assistant.
+
+![The Timeline: one card per visit, with the cat, the duration, the weight and the clip](assets/panel-timeline.png)
+
+<sub>An invented home: the cats in these screenshots are drawings.</sub>
+
+## ✨ What it does
+
+- **A timeline of every visit and meal**, with its video, its photos and which cat it was.
+- **Recordings on your own disk**, decrypted and sorted by device and day.
+- **Tells your cats apart**, by face on the camera itself, or by weight.
+- **Live view and two-way talk** on the models with a camera.
+- **Every button, setting and feeding plan** in the panel, Home Assistant or your phone.
+- **An [Android app](https://github.com/Gamso/petkit-local-android)** with notifications that go
+  through neither Google nor PetKit.
+- **Bluetooth fountains and the Pura Air**, through the litter box or feeder next to them.
+- **One container.** No database server, no queue, no account to create.
 
 <details>
-<summary><b>📸 Screenshots</b></summary>
+<summary><b>📸 More screenshots</b></summary>
 
 <br>
 
-**Timeline.** One card per visit: how long, how heavy, what the camera saw, and which cat it was.
-Filterable per pet and per day.
+**A device.** What it is doing now, its everyday controls, its settings and its schedule.
 
-![The Timeline tab](assets/panel-timeline.png)
+![A device's page](assets/panel-devices.png)
 
-**Devices.** Live state, every entity, editable controls and the named actions.
+**Pets.** Meals, visits and weight for each cat, and the photos the camera recognises it by.
 
-![The Devices tab](assets/panel-devices.png)
+![The Pets page](assets/panel-pets.png)
 
-**AI / Pets.** Mugshots are pushed to the camera's own NPU, which matches against them on the
-device. The panel says plainly when a box is still using photos cached from PetKit's cloud.
+**Maintenance.** The patches that keep a device on your network, each applied and undone from here.
 
-![The AI and Pets tab](assets/panel-pets.png)
-
-**Provision.** Wi-Fi credentials, the server address and the timezone, handed to a device over
-Bluetooth from the browser. No PetKit app involved.
-
-![The Provision tab](assets/panel-provision.png)
-
-**Patchers.** Applied and undone from here, each one explaining exactly what it changes on the
-device and how much space it needs.
-
-![The Patchers tab](assets/panel-patchers.png)
-
-**Setup.** Proxy mode for adding models, and the guards that stop the real cloud pushing firmware,
-shell commands or a log upload through it.
-
-![The Setup tab](assets/panel-setup.png)
+![The Patches page](assets/panel-patchers.png)
 
 </details>
 
-## ✨ Features
+## 🚀 Get started
 
-- **One container, nothing to maintain around it.** Python in a single process. No database server,
-  no web server, no queue. Install it as a Home Assistant app, or `docker compose up`.
-- **Set a device up without the PetKit app at all.** Wi-Fi credentials, the server address and the
-  timezone go over Bluetooth straight from your browser.
-- **The recordings stay on your disk.** It stands in for the cloud's object storage, so the clips
-  and snapshots the device uploads are decrypted, converted and filed where Home Assistant's media
-  browser can play them, sorted by device and day.
-- **A timeline laid out like the official app.** One card per visit with its video, its waste and
-  stool-health photos, and which cat it was, instead of a stream of raw events.
-- **Face recognition on the device itself.** Photos you register are pushed to the camera's NPU and
-  matched there, so visits are attributed to the right cat without anything leaving your network.
-- **Device patching from the panel.** Certificate trust, local camera streaming and local storage
-  are applied, and undone, from a tab.
-- **Bluetooth accessories show up too.** A Pura Air spray or an EverSweet fountain paired to a box
-  appears as its own Home Assistant device, relayed through it.
-- **Home Assistant is optional.** Entities appear by themselves over MQTT discovery when you want
-  them; the local cloud and the web panel work without it.
-- **It tells you when something reaches for the cloud.** Proxy mode is there for adding models, and
-  what it blocks on the way through is listed.
-- **The camera feed, as a stream Home Assistant can actually take.** A bundled go2rtc turns the
-  patched device's video into RTSP, so it plays in a Generic Camera or anything else that speaks it.
-  It only pulls from the device while somebody is watching, and it holds a single connection —
-  which matters, because the device's own server wants seconds between them.
+1. **[Check that your model is supported.](docs/supported-devices.md)**
+2. **[Install petkit-local](docs/install.md)**: a Home Assistant app, or `docker compose up -d`.
+3. **[Connect your device](docs/connect-a-device.md)**, over Bluetooth from the browser. This is the
+   real work of setting it up.
+
+The panel has **no login of its own** outside Home Assistant: keep it on your network. For access
+from outside, use [the phone app](docs/phone-app.md), which has one.
 
 ## 🐈 Supported devices
 
-**Confirmed working.** Somebody has run one of these against this and said what happened. Every
-other model below is inference until the same is true of it.
+| | Confirmed by an owner | Not confirmed yet |
+|---|---|---|
+| **Litter boxes** | Purobot Max Pro 2, Purobot Ultra, Pura Max, Pura Max 2 | Purobot Crystal Duo, Pura X |
+| **Feeders** | YumShare Dual-Hopper, YumShare Dual-Hopper 2, Fresh Element Solo, Fresh Element Gemini | YumShare Solo, YumShare Solo 2, Feeder D3, Feeder, Feeder Mini |
+| **Fountains** | EverSweet Ultra AI, EverSweet Max Cordless, EverSweet Max 2 | EverSweet 3 Pro, EverSweet, EverSweet Solo 2 |
+| **Smart sprays** | Pura Air (K3) | Pura Air (K2) |
 
-| Product | Codename | Camera | On-device AI |
-|---|---|---|---|
-| Purobot Max Pro 2 | T5 | ✅ | ✅ |
-| Purobot Ultra | T6 | ✅ | ✅ |
-| Pura Max | T4 | — | — |
-| EverSweet Ultra AI | W7H | ✅ | ✅ |
-| EverSweet Max Cordless, EverSweet Max 2 | CTW3 † | — | — |
-| YumShare Dual-Hopper | D4SH | ✅ | — |
-| Fresh Element Solo | D4 | — | — |
-| Fresh Element Gemini | D4S | — | — |
+[Supported devices](docs/supported-devices.md) has the details: what was tested, which ones need
+another device next to them, and what to do with a model that is not listed.
 
-Confirmed is not the same as complete: there can still be bugs, and features that are missing.
-The Pura Max (T4) and Fresh Element Solo (D4) run on this fork over HTTP heartbeats unpatched, and
-over MQTT once their firmware is patched from **Maintenance → Patches** (see the note at the top). The OTA
-flash and the MQTT path have not yet been exercised on real hardware.
-The D4S Gemini has completed a local one-portion feed over HTTP heartbeats.
-Leave the default device-facing MQTT TLS listener enabled; the unit tested here
-failed to resume heartbeats after one restart with it disabled.
-Both generations of the EverSweet Max share the codename CTW3, and nothing either one sends tells
-them apart: say which one yours is in the **Model** card of its panel on the Devices tab. It is
-shown as an EverSweet Max Cordless until you do.
-Unplugged, a CTW3 runs its own battery mode: its **Flow Mode** then reads *battery* in the panel
-and the phone app (unknown in Home Assistant, whose select can only show what it offers) and
-**Battery Mode** turns on. Normal and Smart — PetKit's Continuous and Intermittent — are refused
-until it is plugged in again, as PetKit's app refuses them; Pause and the battery working and sleep
-times can still be set. Read from PetKit's app, not yet seen on an unplugged fountain here.
+## 📚 Documentation
 
-**Should work.** Same firmware family, and the protocol was verified against their firmware — but
-nobody has run one.
+| Page | About |
+|---|---|
+| [Install](docs/install.md) | Home Assistant app, Docker, or from source |
+| [Supported devices](docs/supported-devices.md) | which models work, and how far each was checked |
+| [Connect a device](docs/connect-a-device.md) | over Bluetooth or by DNS, keeping its settings |
+| [Network](docs/network.md) | DNS records, MQTT, and the ports nothing protects |
+| [Camera](docs/camera.md) | in Home Assistant, WebRTC, live view and talk |
+| [The phone app](docs/phone-app.md) | password, reverse proxy, notifications |
+| [Pets](docs/pets.md) | recognition by face and by weight |
+| [The server's own Bluetooth](docs/bluetooth.md) | reading a CTW3 fountain without a phone |
+| [Firmware](docs/firmware.md) | patching a T3, T4 or D4, and checking for updates |
+| [Proxy mode and capture](docs/proxy-mode.md) | for a model that is not supported yet |
+| [Troubleshooting](docs/troubleshooting.md) | common problems, T4 calibration, getting help |
+| [The app API](docs/app-api.md) | for whoever writes a client |
 
-| Product | Codename | Camera | On-device AI |
-|---|---|---|---|
-| Purobot Crystal Duo | T7 | ✅ | ✅ |
-| EverSweet 3 Pro | W5 † — also W5C, W5N | — | — |
-| EverSweet | W4 † — also W4X, W4X UVC | — | — |
-| EverSweet Solo 2 | CTW2 † | — | — |
+[addon/DOCS.md](addon/DOCS.md) lists every option and port.
 
-**Supported, not tested.** Entity definitions exist and should be close, but most come from
-[pypetkitapi](https://github.com/Jezza34000/py-petkit-api), a client of PetKit's *cloud* API — whose
-field names are not always the device's. Expect the common things to work and the occasional entity
-to sit at "unknown".
+## 🙌 Contributing
 
-| Product | Codename | Camera | On-device AI |
-|---|---|---|---|
-| Pura X | T3 | — | — |
-| YumShare Solo | D4H | ✅ | — |
-| YumShare Solo 2 | D4H | ✅ | ✅ |
-| YumShare Dual-Hopper 2 | D4SH | ✅ | ✅ |
-| Feeder D3 | D3 | — | — |
-| Feeder / Feeder Mini | feeder, feedermini ‡ | — | — |
-| Pura Air smart spray | K2, K3 † | — | — |
+**A report that your model works is worth opening an issue for.** Few models have been
+run by somebody who said so, and everything else is inference until an owner says otherwise.
 
-**† No Wi-Fi — Bluetooth only.** A mains-powered litter box or feeder relays for them, so no parent
-nearby means no data. Pair them from the **Devices** tab, on the panel of the device that will
-relay — a parent discovers nothing, it asks the cloud what to scan for. That scan number has been
-read off a real pairing for the W5 and the CTW3 only; for the rest it is borrowed from their product
-line. If one never reports, that number is the first thing to change — **Scan type** under Advanced
-— and please say which value worked. Variants sharing a row speak one protocol and pair as the row's
-codename.
+Captures from a model doing something unexplained, new codenames and entity fixes are all welcome
+too. [CONTRIBUTING.md](CONTRIBUTING.md) covers what each involves, how to develop against this
+without a device, what is easy to break, and — read this before attaching a capture — what a capture
+records about your network and your PetKit account.
 
-**Nothing to relay through?** Then this cannot reach a fountain at all — use
-**[aavdberg/ha-petkit](https://github.com/aavdberg/ha-petkit)** instead, which talks to these models
-over Bluetooth from Home Assistant itself, with no parent involved.
+## 🍴 This fork
 
-**‡ No Bluetooth radio at all.** So **Add a device** cannot reach one — DNS redirect only. And its
-signup carries no id and no serial, which this add-on has no way to mint, so a factory-fresh feeder
-might be refused before it gets anywhere. Nobody has run one.
-
-**Not listed at all?** It should still work with **proxy mode** on — every request is forwarded to
-PetKit and the device gets the real cloud's answer, so it keeps behaving normally while everything
-it says is recorded. That recording is exactly what is needed to add it properly; see
-[CONTRIBUTING.md](CONTRIBUTING.md).
+This continues [alex-so-3/petkit-local](https://github.com/alex-so-3/petkit-local) from its 2.1.0
+release (August 2026). Versions 2.1.1 to 2.2.x were June's fork (since deleted, its changes kept
+here); 2.3.0 onward are published from here as `ghcr.io/gamso/petkit-local`. Issues about this fork
+belong here, not upstream. What changed since is in the [changelog](addon/CHANGELOG.md), including the
+upstream pull requests merged or adapted (alex-so-3/petkit-local #26 to #32, #39 to #43 and #60).
 
 ## 🤖 Is this project another vibecoded AI slop?
 
@@ -190,7 +122,7 @@ firmware, and where those two sources disagree the code says so rather than quie
 `events/codes.py` grades every protocol fact by what backs it: confirmed, inferred, unverified,
 conflicted.
 
-Where something is still a guess it says so. The device tables above say which models somebody has
+Where something is still a guess it says so. The [device tables](docs/supported-devices.md) say which models somebody has
 actually run and how far they got, and the rest is a longer list I cannot vouch for.
 
 If the code is confidently wrong somewhere, that is a bug and I want the issue. Contributions are
@@ -200,157 +132,6 @@ you would rather not run LLM-assisted software on your network, that is fair and
 talk you out of it.
 
 </details>
-
-## 📦 Install
-
-<details>
-<summary><b>Home Assistant app</b> — for Home Assistant OS or Supervised</summary>
-
-<br>
-
-**Settings → Apps → Install app → ⋮ → Repositories**, add:
-
-```
-https://github.com/Gamso/petkit-local
-```
-
-> Recent Home Assistant releases renamed **Add-ons** to **Apps** in the interface. If your menu still
-> says *Settings → Add-ons → Add-on Store*, you are on an older version — the same ⋮ → Repositories
-> step is there. Everything under the hood is still called an add-on, so `ha addons`, the Supervisor
-> API and this repository's own layout keep that word.
-
-Install **PetKit Local**, then open its **Configuration** tab before starting it:
-
-- **If you run the Mosquitto app**, there is nothing to fill in — the Supervisor hands over the
-  broker and its credentials.
-- **If your broker is anywhere else**, set `ha_mqtt_host` (and `ha_mqtt_user` / `ha_mqtt_pass` if it
-  wants them). Leave it empty and everything still works except the part you probably came for:
-  nothing is published to Home Assistant, so no entities appear.
-
-`api_url` can stay empty — it asks the Supervisor for your host's LAN IP. Now start it and open the
-panel from the sidebar. Every option, the ports and troubleshooting are in
-[the documentation](addon/DOCS.md).
-
-</details>
-
-<details>
-<summary><b>Docker</b> — for Home Assistant Container, Core, or no Home Assistant at all</summary>
-
-<br>
-
-Apps need the Supervisor, so the app store only exists on Home Assistant OS and Supervised.
-Everywhere else this runs as an ordinary container — same image, same features, configured on the
-command line instead of from an options screen.
-
-`docker-compose.yml` in the repository root pulls the published image, so there is nothing to
-build. Two values are yours to set — the address your devices will call, and your MQTT broker — and
-they live in `.env` so they stay out of the repository:
-
-```sh
-cp .env.example .env   # then edit the two values in it
-docker compose up -d
-```
-
-Compose refuses to start until both are filled in. To build from source instead, the compose file
-has the line to uncomment.
-
-The panel is then on port 8099. Note that it has **no authentication** of its own: as an app
-it sits behind Home Assistant Ingress, and there is no Ingress here. The compose file explains how
-to bind it to localhost instead if the machine is not somewhere you trust.
-
-</details>
-
-<details>
-<summary><b>Straight from source</b> — not recommended</summary>
-
-<br>
-
-No isolation, no restart-on-failure, and you own the dependencies. Fine for development or a quick
-look; use one of the two above for anything you rely on.
-
-```sh
-cd addon
-pip install --require-hashes --no-deps -r requirements.lock   # the exact versions the image runs
-python -m petkit_local.main \
-    --port 8080 \
-    --api-url "http://<your-host>:8080/6/" \
-    --data-dir ./data \
-    --no-ha
-```
-
-`--help` lists every flag; the useful ones are `--mqtt-tls` / `--mqtt-tls-port`, `--web-port`,
-`--offline-timeout` and `--debug`. `--no-ha` turns the Home Assistant side off entirely — drop it and
-pass `--ha-mqtt-host` to publish entities. Each flag can be an environment variable instead:
-`PETKIT_` and its name, as in `PETKIT_API_URL` or `PETKIT_NO_HA=true`. A flag wins over its variable.
-
-</details>
-
-## 🔀 Point a device at it
-
-A device only ever talks to the URL it was provisioned with, so it has to be redirected. This is the
-real work of setting the project up; everything else configures itself.
-
-**BLE provisioning works on every model** and is the most reliable route. Re-run Wi-Fi setup over
-Bluetooth and hand the device an `apiServers` value pointing here instead of at PetKit. In the
-panel, **Devices → Add a device** does it from your browser (Chrome or Edge, on a page served over HTTPS). It is also
-the only way a device ever gets a timezone — one provisioned without it stamps UTC onto its video.
-No HTTPS, or Bluetooth only on a server? [One command](addon/DOCS.md#without-a-browser) does the same.
-
-**ESP32 models** — Pura X, Pura Max and the non-camera feeders — can also be redirected by
-DNS, because they talk plain HTTP. Which name to redirect is a property of your device rather than of
-its model: these are handed their API server during Bluetooth setup too, so it is whichever of
-PetKit's regional servers the app gave it. Your DNS server's query log will name it — or redirect
-every PetKit domain and be done. Note that DNS only changes where a *name* resolves, not the port:
-the device keeps dialling whatever its provisioned `apiServers` URL says, which on a factory device
-is port 80 — so **this has to be reachable on port 80**, or you have to change the port by
-provisioning over BLE instead. The add-on maps its API to host port 80 out of the box, which is what
-a DNS-redirected device needs. (A device provisioned over BLE instead is told the port, so remapping
-80/tcp works for it — the add-on puts the published host port in the address it hands out.)
-
-**Ingenic/Linux models** — Purobot, YumShare, EverSweet Ultra AI — enforce HTTPS, so a DNS override
-alone will not do: you would also have to serve a certificate for their name and make the device
-trust it. Use BLE provisioning, which sidesteps HTTPS entirely.
-
-These models also compile the cloud's CA into their `ctrl` binary, so they will not trust any other
-MQTT broker until it is patched. **Maintenance → Patches** does that for you.
-
-## 🔧 Under the hood
-
-Some of this exists because the protocol had to be worked out first, and those tools are still in
-the box — useful if you want to add a model, or are just curious.
-
-- **Proxy mode** forwards every request to the real PetKit API and answers the device with the
-  cloud's own reply, so both the payloads and the firmware's reaction to them are observable. Shell
-  commands, firmware pushes, credentials and anything else that would hand the device back to PetKit
-  are stripped on the way through — matched by content, not by endpoint, so a hostile field is caught
-  on an endpoint nobody expected it on. An opt-in switch, **Keep online in PetKit's app**, keeps a
-  device that moved to local MQTT showing as online in the official app: it sends PetKit the HTTP
-  heartbeat the device no longer sends, in its name and signed with its real credentials, but only
-  when the device itself is active on the local broker and at most every 30 s. PetKit's reply is
-  never passed on — though PetKit may then send commands through the upstream MQTT bridge, under the
-  same guards.
-- **Payload capture** to JSONL, browsable and downloadable from the panel.
-- **The device's own debug log** — the firmware uploads `devRun.log` here instead of to PetKit.
-- **On-device patchers**: MQTT certificate bypass, local media storage, CA trust, local camera
-  streaming, persistent SSH. Each checks the binary really is a MIPS executable and that the device
-  has room, before writing anything.
-- **Human-readable event decoding.** Six protocol namespaces, each code carrying its meaning, its
-  evidence grade and the firmware function behind it — so the panel can explain an event instead of
-  printing a number.
-
-[ARCHITECTURE.md](ARCHITECTURE.md) maps the packages and traces a device request through them.
-The protocol invariants a contributor must not break are summarised in
-[`AGENTS.md`](AGENTS.md).
-
-## 🙌 Contributing
-
-**A report that your model works is worth opening an issue for.** There is exactly one device behind
-the "confirmed working" list, so everything else is inference until an owner says otherwise.
-
-Captures from a model doing something unexplained, new codenames and entity fixes are all welcome
-too. [CONTRIBUTING.md](CONTRIBUTING.md) covers what each involves, how to develop against this
-without a device, what is easy to break, and — read this before attaching a capture — what a capture
-records about your network and your PetKit account.
 
 ## 🙇 Credits
 

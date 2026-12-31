@@ -652,6 +652,7 @@ def test_the_documented_caps_are_the_real_ones():
     assert (f"capped at {MAX_LIVE_PER_DEVICE} per camera and {MAX_LIVE_TOTAL} in total"
             in spec)
     assert f"more than {CLIENT_BACKLOG_BYTES // 2 ** 20} MiB" in spec
-    docs = (Path(__file__).resolve().parent.parent / "DOCS.md").read_text(encoding="utf-8")
+    docs = (Path(__file__).resolve().parents[2] / "docs" / "phone-app.md").read_text(
+        encoding="utf-8")
     assert (f"At most {MAX_LIVE_PER_DEVICE} viewers per camera and {MAX_LIVE_TOTAL} in all"
             in docs)

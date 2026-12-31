@@ -15,7 +15,6 @@ anything that would have to be maintained in two places.
 
 Documentation:
 
-- **[The repository README](../README.md)** — what it does, how far each model is actually verified,
-  how to point a device at it, and how to contribute.
-- **[DOCS.md](DOCS.md)** — options, ports, networking and troubleshooting. This is also what the
-  add-on's Documentation tab shows.
+- **[The repository README](../README.md)** — what it does, and how to start.
+- **[docs/](../docs/README.md)** — the documentation, one page per subject.
+- **[DOCS.md](DOCS.md)** — options and ports. This is also what the add-on's Documentation tab shows.

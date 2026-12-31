@@ -12,8 +12,8 @@ parent nor a phone can. One accessory is read at a time, for some ten seconds.
 
 **It needs the host's Bluetooth service.** `bleak` talks to BlueZ over the
 system D-Bus, and nothing else reaches the adapter from a container: Linux
-refuses Bluetooth sockets outside the host's network namespace. DOCS.md, "The
-server's own Bluetooth", says what to share. `bleak` is imported when it is
+refuses Bluetooth sockets outside the host's network namespace.
+docs/bluetooth.md says what to share. `bleak` is imported when it is
 first needed and not before, so an install without it, or without an adapter,
 runs exactly as it always has and says why this one thing cannot.
 
