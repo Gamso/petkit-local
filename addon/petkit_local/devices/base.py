@@ -218,6 +218,10 @@ QUEUED_AT_KEY = "_queued_at"
 #: or a scene produces at once (a device has a few dozen settable entities),
 #: and small enough that a retrying automation cannot grow it for days.
 MAX_QUEUED_COMMANDS = 64
+#: Services that only ask a device to fetch something again. Running one late is
+#: as right as running it now, so a queued one never expires, and one is enough
+#: however many times it was asked.
+REFRESH_SERVICES = frozenset({"discern"})
 
 
 @dataclass
@@ -613,6 +617,10 @@ class Device:
             # not persisted), and a wall clock stepped by NTP must not age a
             # command it did not wait for.
             cmd[QUEUED_AT_KEY] = time.monotonic()
+        if service_suffix in REFRESH_SERVICES:
+            self.command_queue[:] = [
+                c for c in self.command_queue
+                if not (isinstance(c, dict) and c.get("_service_suffix") == service_suffix)]
         self.command_queue.append(cmd)
         # Nothing drains the queue of a device that never comes back, so an
         # automation retrying against it would grow this without bound.

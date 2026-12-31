@@ -439,8 +439,9 @@ def discern_refresh() -> Command:
     `thing.service.discern {"discern_get": 1}` is what PetKit's cloud sends
     after a pet changes (reported upstream on a W7H, alex-so-3/petkit-local#8).
     Verified here on a D4SH, fw 916, on 2026-12-13: sent twice over MQTT, it
-    was followed each time by `GET dev_discern_pic` 13-14 ms later. Without it
-    a camera re-reads its faces only at boot and about hourly.
+    was followed each time by `GET dev_discern_pic` 13-14 ms later. A D4H, fw
+    876, does the same when the heartbeat carries it (issue #300). Without it a
+    camera re-reads its faces at boot, and only some models hourly after that.
     """
     return (DISCERN_SUFFIX, _envelope("thing.service.discern", {"discern_get": 1}))
 
@@ -1029,10 +1030,9 @@ def handle_ha_command(device: Device, entity: EntityDef, payload: str) -> Comman
         device.config["ai_enabled"] = value
         log.info("Facial recognition %s for device %d (applied at its next "
                  "dev_discern_pic)", "on" if value else "off", device.petkit_id)
-        # `ai_enabled` is enforced in what `dev_discern_pic` serves, so a
-        # device on MQTT is asked to fetch it now. One on HTTP gets nothing:
-        # it is not polling for this, and its own request comes soon enough.
-        return discern_refresh() if device.mqtt_connected else None
+        # `ai_enabled` is enforced in what `dev_discern_pic` serves, so the
+        # device is asked to fetch it now.
+        return discern_refresh()
 
     if comp == "button":
         # A consumable reset is recorded HERE, not inferred from the device's

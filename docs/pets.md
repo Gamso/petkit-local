@@ -7,8 +7,9 @@ How petkit-local knows which cat it was: by its face, or by its weight.
 ## Recognition by the camera
 
 A camera that recognises pets on its own asks for the pets to look for, with
-a reference photo of each, at boot and about once an hour. With proxy mode
-off it is given the pets on the **Pets** tab. With proxy mode on, **Settings →
+a reference photo of each, when it starts; some models also do about once an
+hour. When you change a pet or a photo, petkit-local asks the camera to fetch
+them at once. With proxy mode off it is given the pets on the **Pets** tab. With proxy mode on, **Settings →
 Pets for recognition** chooses:
 
 - **PetKit** (the default): the pets and photos in PetKit's app, relayed from
@@ -19,7 +20,8 @@ Pets for recognition** chooses:
   detection thresholds are still PetKit's.
 
 The choice is shown only while proxy mode is on, takes effect at each
-camera's next request for its pets, and survives a restart. The phone app can
+camera's next request for its pets (restart the camera to have it ask now),
+and survives a restart of petkit-local. The phone app can
 read and change it too (`/app/v1/settings/pets-source`).
 
 **What the camera already learned is replaced, not merged.** It keeps the

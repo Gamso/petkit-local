@@ -219,8 +219,9 @@ def face_acceptance(face_id: int, pet: dict, devices: Any) -> dict[str, list[int
     with no device behind it is in neither. `devices` is anything with the
     registry's `get(petkit_id)`.
 
-    A device re-reads its faces at boot and about hourly, so a new photo sits
-    in `waiting_for` for up to that long; one there for longer was refused.
+    A device is asked to fetch its faces as soon as they change
+    (`ha/discern_nudge.py`), at its next heartbeat when it is on HTTP. A photo
+    still in `waiting_for` some minutes later was refused, or the device is off.
     """
     accepted: list[int] = []
     waiting: list[int] = []

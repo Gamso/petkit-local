@@ -51,7 +51,7 @@ petkit_local/
 │                  schedules.py (what a valid schedule is; the panel's and the app's writes)
 │                  learn.py (proxy mode: settings and generation the real cloud tells a device)
 │                  timezone_sync.py (re-pushes a locale-derived UTC offset across DST)
-│                  discern_nudge.py (a pet or photo changed: cameras on MQTT re-fetch faces)
+│                  discern_nudge.py (a pet or photo changed: cameras re-fetch faces)
 │                  compact_feed.py (the Feeding Schedule entity as 07:00=10, under HA's 255 chars)
 │                  state_doc.py (the document every value_path is read from, for HA's readers)
 │                  entities/ one module per component

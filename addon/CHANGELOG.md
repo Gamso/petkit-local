@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **A camera without MQTT gets a pet's new photos at once** (issue #300). Only a camera on
+  MQTT was asked to fetch them, and a YumShare Solo 2 on HTTP still had none of them two
+  days later, until it was restarted. It is now asked at its next heartbeat, a few
+  seconds later, or when it is back if it was off. The Facial Recognition switch reaches
+  it the same way.
+
 ## 2.9.0 — 2026-12-31
 
 ### Security

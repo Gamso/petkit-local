@@ -488,5 +488,7 @@ async def test_facial_recognition_is_a_switch_only_where_the_device_does_it(w: W
     assert entity["settable"] and entity["value"] is True
     r = await w.call("PUT", "/devices/201/entities/ai_recognition", {"value": False})
     body = await r.json()
-    assert body["delivered"] == "local" and body["entity"]["value"] is False
-    assert w.dual.config["ai_enabled"] is False and not w.dual.command_queue
+    # The feeder is on HTTP: its next heartbeat asks it to fetch the faces again.
+    assert body["delivered"] == "queued" and body["entity"]["value"] is False
+    assert w.dual.config["ai_enabled"] is False
+    assert [c["params"] for c in w.dual.command_queue] == [{"discern_get": 1}]
