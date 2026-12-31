@@ -329,6 +329,22 @@ async def test_start_keeps_one_subscription_across_a_malformed_frame():
     assert dev.state["sandPercent"] == 41
 
 
+async def test_a_property_post_cannot_replace_the_address_with_something_else():
+    """The params are merged raw, and `state["ip"]` ends up in go2rtc's config."""
+    reg = DeviceRegistry()
+    dev = reg.get_or_create(petkit_id=1, device_type="t5", serial_number="SN1")
+    dev.state["ip"] = "192.0.2.7"
+
+    class _Msg:
+        topic = f"/sys/{dev.mqtt_product_key}/{dev.mqtt_device_name}/thing/event/property/post"
+        payload = json.dumps({"params": {"ip": "192.0.2.7/x\n    - exec:id #",
+                                         "sandPercent": 41}}).encode()
+
+    await MQTTBridge(reg)._handle_message(_Msg())
+    assert dev.state["sandPercent"] == 41, "the report itself is applied"
+    assert dev.state["ip"] == "192.0.2.7"
+
+
 # --- live capture (the panel toggle used to need a restart to reach MQTT) ---
 
 async def test_capture_follows_the_live_config_without_a_restart(tmp_path):

@@ -160,8 +160,8 @@ async def handle_state_report(request: web.Request) -> web.Response:
         # The T5 posts a NESTED structure (litter{}, wifi{}, err{}) — same as the
         # MQTT property post — so normalize it to the flat keys the entities read.
         # parse_state_report still handles any device that sends flat keys.
-        device.state.update(parse_state_report(device.device_type, body))
-        device.state.update(normalize_property_params(device.device_type, body))
+        device.merge_state(parse_state_report(device.device_type, body))
+        device.merge_state(normalize_property_params(device.device_type, body))
         addresses.note(device, addresses.CLAIMED, reported_ip(body))
         device.note_hardware(body)
         if not device.state.get("ip") and request.remote:

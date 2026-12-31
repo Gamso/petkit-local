@@ -462,7 +462,7 @@ async def test_go2rtc_reads_a_d4sh_through_the_relay_and_nothing_else(tmp_path):
             "3": "http://192.0.2.12/main.ts?audio=1",
         }
         rendered = g.render_config(s.desired_streams(), "/data/go2rtc.log")
-        assert f"    - http://127.0.0.1:{relay.port}/1\n" in rendered
+        assert f'    - "http://127.0.0.1:{relay.port}/1"\n' in rendered
     finally:
         await relay.stop()
 

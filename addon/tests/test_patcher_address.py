@@ -57,6 +57,19 @@ def test_only_one_ipv4_address_counts_as_an_address(value, ip):
     assert addresses.as_ipv4(value) == ip
 
 
+@pytest.mark.parametrize("value", [
+    None, 1, "", " 192.0.2.7", "192.0.2.7\n", "192.0.2.7:80", "192.0.2.07", "::1",
+    "::ffff:192.0.2.7", "999.0.0.1", "1.2.3.4.5",
+])
+def test_a_merged_report_never_replaces_the_address_with_something_else(value):
+    from petkit_local.devices.base import Device
+    d = Device(device_type="t5", petkit_id=1, state={"ip": "192.0.2.7"})
+    d.merge_state({"ip": value, "power": 1})
+    assert d.state == {"ip": "192.0.2.7", "power": 1}
+    d.merge_state({"ip": "192.0.2.8"})
+    assert d.state["ip"] == "192.0.2.8"
+
+
 # --- when the recorded address is believed ------------------------------------
 
 def test_a_device_that_reports_its_own_address_is_believed():

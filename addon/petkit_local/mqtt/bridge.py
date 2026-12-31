@@ -532,10 +532,10 @@ class MQTTBridge:
                 # `XDevice`, the signed request credential, and merging it here
                 # put it in `device.state` and straight into the panel's raw
                 # state view.
-                device.state.update(telemetry_only(params))
+                device.merge_state(telemetry_only(params))
                 # Overlay the flat keys the entities read (MQTT nests differently
                 # from the HTTP state_report).
-                device.state.update(normalize_property_params(device.device_type, params))
+                device.merge_state(normalize_property_params(device.device_type, params))
                 addresses.note(device, addresses.CLAIMED, reported_ip(params))
                 device.note_hardware(params)
                 apply_consumable_state(device)

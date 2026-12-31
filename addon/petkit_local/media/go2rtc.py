@@ -47,7 +47,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import ipaddress
 import json
 import logging
 import os
@@ -58,6 +57,7 @@ from typing import TYPE_CHECKING, Any
 
 import aiohttp
 
+from petkit_local.devices.addresses import is_ipv4
 from petkit_local.media.tserver_relay import TserverRelay, probe_with_reset
 from petkit_local.media.turn import STUN_URL
 from petkit_local.patchers.camera import PROBE_PATH, is_relayed, main_stream_path, stream_urls
@@ -138,20 +138,6 @@ def lan_ip(toward: str) -> str:
     # A bridge-NAT (172.16/12) or loopback/link-local source is not reachable
     # from the LAN, so it is no better than nothing for a candidate.
     return "" if ip.startswith(("172.", "127.", "169.254.")) else ip
-
-
-def is_ipv4(value: Any) -> bool:
-    """Whether `value` is a dotted IPv4 literal and nothing more.
-
-    `device.state["ip"]` is not ours: a raw state report is merged into
-    `device.state` as sent, so a device can put any string there. That string
-    ends up inside a command line (`backchannel_source`), where a space is a
-    new ffmpeg argument and an output file of the sender's choosing.
-    """
-    try:
-        return isinstance(value, str) and str(ipaddress.IPv4Address(value)) == value
-    except ValueError:
-        return False
 
 
 def backchannel_source(ip: str) -> str:
@@ -380,12 +366,13 @@ def render_config(streams: dict[str, str], log_path: str,
         # again, so it adds no second connection to the one tserver reliably
         # allows — and go2rtc only starts it while a consumer wants Opus.
         lines.append(f"  {name}:")
-        lines.append(f"    - {source}")
+        # JSON is valid YAML for a one-line string: whatever the source holds,
+        # it stays one string and cannot add a line to this file.
+        lines.append(f"    - {json.dumps(source)}")
         lines.append(f"    - ffmpeg:{name}#audio=opus")
         sink_ip = (backchannels or {}).get(name)
         if sink_ip:
-            # JSON is valid YAML for a one-line string, and the exec line has
-            # spaces, colons and a `#` that YAML would otherwise read into.
+            # Quoted too: spaces, colons and a `#` YAML would read into.
             lines.append(f"    - {json.dumps(backchannel_source(sink_ip))}")
     if not streams:
         lines.append("  {}")
@@ -476,11 +463,14 @@ class Go2rtc:
         listens: then the relay's, which names the device by id rather than
         by address, so a new IP does not even restart go2rtc. A relay that
         could not bind falls back to the device, i.e. the old behaviour.
+
+        Only an address that is one (`is_ipv4`): this is written into go2rtc's
+        configuration, where a line of its own can be a command to run.
         """
         streams = {}
         for device in self._registry.all():
             ip = (device.state or {}).get("ip", "")
-            if ip and device.state.get(STREAM_AVAILABLE):
+            if is_ipv4(ip) and device.state.get(STREAM_AVAILABLE):
                 if is_relayed(device) and self._relay.running:
                     streams[stream_name(device)] = self._relay.url_for(device)
                 else:
@@ -574,7 +564,7 @@ class Go2rtc:
             if not device.is_camera or stream_name(device) in busy:
                 continue
             ip = (device.state or {}).get("ip", "")
-            if not ip:
+            if not is_ipv4(ip):
                 device.state.pop(STREAM_AVAILABLE, None)
                 self._probes.pop(device.petkit_id, None)
                 continue

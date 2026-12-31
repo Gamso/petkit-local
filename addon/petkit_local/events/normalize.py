@@ -457,9 +457,9 @@ def apply_state_snapshot(device: Device, state: Any) -> bool:
     if not reports_used_times(device.device_type):
         derived_used_times = device.state.get("usedTimes")
 
-    device.state.update(state)  # raw, for the panel's Debug info and the echoes
-    device.state.update(parse_state_report(device.device_type, state))
-    device.state.update(normalize_property_params(device.device_type, state))
+    device.merge_state(state)  # raw, for the panel's Debug info and the echoes
+    device.merge_state(parse_state_report(device.device_type, state))
+    device.merge_state(normalize_property_params(device.device_type, state))
     addresses.note(device, addresses.CLAIMED, reported_ip(state))
     device.note_hardware(state)
     if derived_used_times is not None:

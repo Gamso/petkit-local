@@ -66,7 +66,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import ipaddress
 import logging
 import re
 import socket
@@ -76,6 +75,7 @@ from collections import deque
 from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any
 
+from petkit_local.devices.addresses import is_ipv4
 from petkit_local.patchers.camera import is_relayed, main_stream_path
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -144,17 +144,10 @@ def device_request(host: str, path: str) -> bytes:
             "User-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\n\r\n").encode()
 
 
-def _ipv4(value: Any) -> bool:
-    try:
-        return isinstance(value, str) and str(ipaddress.IPv4Address(value)) == value
-    except ValueError:
-        return False
-
-
 def split_host_port(addr: str, default: int = DEVICE_STREAM_PORT) -> tuple[str, int] | None:
     """`host` or `host:port` as `(IPv4 host, port)`, or None when it is not one."""
     host, sep, port = (addr or "").partition(":")
-    if not _ipv4(host):
+    if not is_ipv4(host):
         return None
     if not sep:
         return host, default
@@ -629,7 +622,7 @@ class TserverRelay:
         pid = await self._read_target(reader)
         device = self._registry.get(pid) if pid is not None else None
         ip = (device.state or {}).get("ip", "") if device is not None else ""
-        if device is None or not is_relayed(device) or not _ipv4(ip):
+        if device is None or not is_relayed(device) or not is_ipv4(ip):
             writer.write(_reply(404, "Not Found", "no relayed camera by that id"))
             return
         path = main_stream_path(device)
