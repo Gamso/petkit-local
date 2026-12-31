@@ -350,6 +350,10 @@ class Config:
     #: announced, which is exactly the behaviour before this option existed.
     go2rtc_webrtc_candidates: list[str] = field(default_factory=list)
 
+    #: Names the panel answers under besides an address and a home-only name
+    #: (`web/origin.py::is_known_host`): the one a reverse proxy serves it as.
+    panel_hosts: list[str] = field(default_factory=list)
+
     bucket_port: int = 9000
     #: Where the device is told to upload its photos and video. Empty means
     #: "derive it from `api_url`" — see `resolve_bucket_endpoint`, which runs
@@ -625,6 +629,8 @@ class Config:
         c.go2rtc_api_published = api_mapped and bool(c.go2rtc_api_password)
         c.go2rtc_webrtc_candidates = parse_str_list(opts.get("go2rtc_webrtc_candidates"),
                                                     "go2rtc_webrtc_candidates")
+
+        c.panel_hosts = parse_str_list(opts.get("panel_hosts"), "panel_hosts")
 
         api_opt = (opts.get("api_url") or "").strip()
         if not api_opt or ".local" in api_opt:

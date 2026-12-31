@@ -8,6 +8,11 @@
   look for an update by itself once before PetKit can be asked about it. Its page now
   says so before you press, and that a restart is enough, instead of answering with an
   error.
+- **The panel refuses a name it does not know** (issue #279). A web site could make its
+  own name point at the panel and use it through your browser. An IP address, names like
+  `nas` or `nas.local`, Home Assistant's sidebar and the host of `api_url` work as before.
+  **If you open port 8099 under a public name of your own, add it to `panel_hosts`**
+  (`--panel-hosts` outside Home Assistant).
 
 ## 2.8.0 — 2026-12-30
 

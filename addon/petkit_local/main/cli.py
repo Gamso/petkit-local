@@ -16,7 +16,7 @@ import argparse
 import os
 from collections.abc import Mapping
 
-from petkit_local.config import Config
+from petkit_local.config import Config, parse_str_list
 
 ENV_PREFIX = "PETKIT_"
 _TRUE = frozenset({"1", "true", "yes", "on"})
@@ -57,6 +57,10 @@ def _build_parser() -> argparse.ArgumentParser:
     # as a plain container beside HA and configure it entirely from the command
     # line.
     parser.add_argument("--web-port", type=int, default=None, help="Web panel port (default 8099)")
+    parser.add_argument("--panel-hosts", default=None, metavar="NAME[,NAME...]",
+                        help="Names the panel answers under besides an IP address and a "
+                             "home-only name (nas, *.local, *.lan): the one your reverse "
+                             "proxy serves it as")
     parser.add_argument("--bucket-port", type=int, default=None, help="Media upload bucket port (default 9000)")
     parser.add_argument("--app-port", type=int, default=None,
                         help="Phone app API port (default 8097). Authenticated by its own "
@@ -152,6 +156,8 @@ def build_config(args: argparse.Namespace) -> Config:
             config.esp32_http_only = False
         if args.web_port is not None:
             config.web_port = args.web_port
+        if args.panel_hosts is not None:
+            config.panel_hosts = parse_str_list(args.panel_hosts.split(","), "--panel-hosts")
         if args.bucket_port is not None:
             config.bucket_port = args.bucket_port
         if args.app_port is not None:

@@ -362,6 +362,19 @@ def test_webrtc_candidates_default_to_nothing_and_never_raise():
     assert _from_ha_addon_with({"go2rtc_webrtc_candidates": "stun:8565"}).go2rtc_webrtc_candidates == ["stun:8565"]
 
 
+def test_the_panels_own_names_come_from_the_option_or_the_flag(tmp_path, monkeypatch):
+    assert _from_ha_addon_with({}).panel_hosts == []
+    assert _from_ha_addon_with({"panel_hosts": [" panel.example.org ", ""]}).panel_hosts == [
+        "panel.example.org"]
+    from petkit_local.main.cli import build_config, parse_args
+    argv = ["--data-dir", str(tmp_path), "--config", str(tmp_path / "none.json")]
+    assert build_config(parse_args(argv)).panel_hosts == []
+    assert build_config(parse_args([*argv, "--panel-hosts", "a.example.org, b.example.org"])
+                        ).panel_hosts == ["a.example.org", "b.example.org"]
+    monkeypatch.setenv("PETKIT_PANEL_HOSTS", "c.example.org")
+    assert build_config(parse_args(argv)).panel_hosts == ["c.example.org"]
+
+
 def test_the_webrtc_candidate_flag_is_the_only_way_to_turn_it_on_outside_the_addon(tmp_path):
     from petkit_local.main.cli import build_config, parse_args
     base = ["--config", str(tmp_path / "absent.json"), "--data-dir", str(tmp_path)]

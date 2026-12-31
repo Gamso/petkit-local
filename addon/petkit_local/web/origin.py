@@ -1,4 +1,4 @@
-"""Refuse a panel write that another web site made the browser send.
+"""Refuse what another web site made the browser send to the panel.
 
 The panel has no login by design (SECURITY.md): Home Assistant Ingress
 authenticates in front of it, and a mapped 8099 is an open debug port. That
@@ -13,21 +13,91 @@ page came from, and page script cannot change that header. So this is a check
 of `Origin` against the host the request was addressed to — not authentication,
 and nothing a script or `curl` has to care about: no `Origin`, no check.
 
+That comparison is blind to one attack, DNS rebinding: a site whose own name is
+made to point at the panel's address IS the same site to the browser, so
+`Origin` and `Host` agree, both naming the attacker, and it may read as well as
+write. What gives it away is the name itself, so `known_hosts_only` answers only
+under a name nobody outside the home can own, or one the operator listed.
+
 PANEL ONLY. The device API must never answer a device 4xx (AGENTS.md), and no
 firmware sends `Origin` anyway.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
+import os
 from urllib.parse import urlsplit
 
 from aiohttp import web
+
+from petkit_local.web.appkeys import CFG
 
 log = logging.getLogger(__name__)
 
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 _DEFAULT_PORTS = {"http": ":80", "https": ":443", "ws": ":80", "wss": ":443"}
+
+#: Endings no public registry sells, so no attacker can have a name under them.
+#: A name without a dot (`nas`, an add-on's own hostname) is in the same case.
+LOCAL_SUFFIXES = (".local", ".lan", ".home.arpa", ".internal", ".localhost", ".home",
+                  ".localdomain")
+#: Where the Supervisor's Ingress connects from, always. Home Assistant has
+#: authenticated the request and passes on the name IT was reached under.
+INGRESS_PEER = "172.30.32.2"
+
+
+def _host_name(authority: str) -> str:
+    """The host of `host[:port]`, lower-cased, without brackets or final dot."""
+    value = authority.strip().lower()
+    if value.startswith("["):
+        return value[1:].partition("]")[0]
+    return value.partition(":")[0].rstrip(".")
+
+
+def _is_local_name(name: str) -> bool:
+    """Whether `name` is an address or a name only this network can answer."""
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        return "." not in name or name.endswith(LOCAL_SUFFIXES)
+
+
+def is_known_host(request: web.Request) -> bool:
+    """Whether the panel answers under the name this request was sent to.
+
+    Only `Host` counts, which page script cannot set. A header such as
+    `X-Forwarded-Host` or `X-Ingress-Path` it can, since a rebound page is
+    same-origin and needs no preflight: Ingress is told by its address.
+    """
+    name = _host_name(request.headers.get("Host", ""))
+    if not name or _is_local_name(name):
+        return True  # every browser names a host
+    if request.remote == INGRESS_PEER and os.environ.get("SUPERVISOR_TOKEN"):
+        return True
+    config = request.app[CFG]
+    # The operator's own choice of name for this machine, so theirs already.
+    if name == (urlsplit(str(config.get("api_url") or "")).hostname or ""):
+        return True
+    return name in {_host_name(str(host)) for host in config.get("panel_hosts") or ()}
+
+
+@web.middleware
+async def known_hosts_only(request: web.Request, handler):
+    """Answer 403 under a name that is not this network's, reads included."""
+    if is_known_host(request):
+        return await handler(request)
+    name = _host_name(request.headers.get("Host", ""))
+    log.warning("panel: refused %s %s asked under the name %r; if it is yours, add it to "
+                "panel_hosts (--panel-hosts)", request.method, request.path, name)
+    message = ("The panel does not answer under this name. Open it by its IP address, or add "
+               "the name to the panel_hosts option (--panel-hosts outside Home Assistant).")
+    if request.path.startswith("/api/"):
+        return web.Response(status=403, content_type="application/json",
+                            text=json.dumps({"error": message}))
+    return web.Response(status=403, text=message)
 
 
 def _authority(value: str, scheme: str) -> str:

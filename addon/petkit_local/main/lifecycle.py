@@ -303,6 +303,7 @@ async def start_background(services: Services, app_instance: web.Application) ->
         "bucket_endpoint": config.bucket_endpoint,
         # Shown on the Phone app access card, which tells the owner what to map.
         "app_port": config.app_port,
+        "panel_hosts": config.panel_hosts,
     }
     # Pass the SAME app_config dict the device-facing handlers read, so the
     # panel can flip runtime settings (proxy, capture) live with no restart.

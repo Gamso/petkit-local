@@ -49,6 +49,7 @@ PetKit device ──HTTP───► petkit-local ──MQTT discovery──► 
 | `esp32_http_only` | `true` | Keep the T3, T4 and D4 on the HTTP heartbeat. They cannot use this broker unless reflashed, and need one DNS record for this — see *Networking*. Turn it off only for a reflashed device whose own broker name is pointed here. |
 | `go2rtc_api_password` | *(empty)* | Publishes the bundled go2rtc's HTTP API on `1984/tcp` (map that port too) behind basic auth, user `petkit`, for the **WebRTC Camera** integration (HACS). Empty keeps the API inside the container — see [Live view and talk over WebRTC](#live-view-and-talk-over-webrtc) for what it opens. |
 | `go2rtc_webrtc_candidates` | `[]` | WebRTC addresses announced after the LAN one, for viewers outside your LAN — see [WebRTC from outside the LAN](#webrtc-from-outside-the-lan). |
+| `panel_hosts` | `[]` | Public names the panel answers under when you open port 8099 through your own reverse proxy, such as `panel.example.org`. The sidebar, an IP address and home names (`nas`, `nas.local`, `*.lan`) need nothing here. |
 
 Fresh Element Gemini D4S firmware 1.198 was tested with the default
 `mqtt_tls: true`. It uses HTTP heartbeats for state and commands; no device MQTT
@@ -90,6 +91,13 @@ with the Mosquitto app.
 Ingress and is authenticated by Home Assistant; port 8099 is the same
 application without that check, which is why it is unmapped by default. Map it
 only if you want to `curl` the JSON API while debugging.
+
+It answers under an IP address, a home name (`nas`, `*.local`, `*.lan`,
+`*.home.arpa`, `*.internal`, `*.home`, `*.localdomain`) and the host of
+`api_url`. Any other name is refused, because a web site can make its own name
+point at your panel and use it through your browser. If you open the panel under
+a name of your own, put it in `panel_hosts` (`--panel-hosts` or
+`PETKIT_PANEL_HOSTS` outside Home Assistant, separated by commas).
 
 Web Bluetooth provisioning needs a secure context. This app deliberately does
 not manufacture one for you with a second, self-signed HTTPS port — that would

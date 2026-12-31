@@ -88,7 +88,7 @@ from petkit_local.web.api.sounds import (
 from petkit_local.web.api.stream import api_stream_proxy, api_turn
 from petkit_local.web.api.talk import api_talk
 from petkit_local.web.api.timeline import api_event_detail, api_timeline
-from petkit_local.web.origin import same_origin_writes
+from petkit_local.web.origin import known_hosts_only, same_origin_writes
 from petkit_local.web.appkeys import (
     APP_AUTH, BACKGROUND_TASKS, BLE_REGISTRY, BRIDGE, CFG, EVENT_STORE, HA_PUBLISHER, HUB,
     LIVE_CONFIG, PETKIT_ACCOUNT, PET_REGISTRY, REGISTRY, RETENTION_CONFIG,
@@ -165,7 +165,7 @@ def create_panel_app(registry: DeviceRegistry, ble_registry: BLERegistry | None,
 
     Args:
         panel_config: Static configuration read per request (`api_url`,
-            `media_root`, `capture_dir`, `data_dir`, `settings_path`, ...).
+            `panel_hosts`, `media_root`, `capture_dir`, `data_dir`, `settings_path`, ...).
         live_config: The SAME dict the device-facing HTTP handlers read, so a
             settings change from the panel takes effect with no restart.
     """
@@ -176,10 +176,11 @@ def create_panel_app(registry: DeviceRegistry, ble_registry: BLERegistry | None,
     # Same reasoning as http/bucket.py's cap, one size down: nothing the panel
     # accepts is media-sized.
     #
-    # The one middleware: no login (SECURITY.md), but a write or a WebSocket
-    # that another site's page made the browser send is refused (web/origin.py).
+    # No login (SECURITY.md), but what another site's page made the browser send
+    # is refused: under a name that is not ours, or a write or a WebSocket from
+    # another origin (web/origin.py).
     app = web.Application(client_max_size=16 * 1024 * 1024,  # 16MB
-                          middlewares=[same_origin_writes])
+                          middlewares=[known_hosts_only, same_origin_writes])
     app[REGISTRY] = registry
     app[BLE_REGISTRY] = ble_registry
     app[HUB] = hub
