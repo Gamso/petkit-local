@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## 2.9.0 — 2026-12-31
+
+### Security
+
+- **A device's address must be an address** (issue #267). Anything on the network could
+  name one for a camera that was really a line of go2rtc's configuration, and so run a
+  command in the container. It is now refused, and what go2rtc is given is always
+  written as one string. No setting to change.
 
 ### Fixed
 
@@ -38,13 +45,9 @@
   would have run as the panel.
 - **Proxy mode's filter reads PetKit's answers as the device does** (issue #283). A
   command written with other capitals, or followed by stray text, went through.
-
-### Security
-
-- **A device's address must be an address** (issue #267). Anything on the network could
-  name one for a camera that was really a line of go2rtc's configuration, and so run a
-  command in the container. It is now refused, and what go2rtc is given is always
-  written as one string. No setting to change.
+- **The documentation has a page per subject** (issue #297), in the repository's `docs/`
+  folder, with pictures of the panel. The Documentation tab keeps the options and the
+  ports, and links to the rest.
 
 ## 2.8.0 — 2026-12-30
 
