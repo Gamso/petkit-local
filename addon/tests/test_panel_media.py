@@ -304,21 +304,26 @@ async def test_media_file_rejects_symlink_escape():
             await c.close()
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="known gap: the staging folder is inside the media root")
 async def test_a_raw_upload_is_not_served_by_the_panel():
     """`.raw` is where the bucket stores what anyone on the network sends it,
-    under the name they chose: a page of theirs would run as the panel's own.
-    `strict` makes this fail the day it is refused, so the mark goes with it."""
+    under the name they chose: a page of theirs would run as the panel's own."""
     with tempfile.TemporaryDirectory() as tmp:
         app, *_rest, media_root = _panel(tmp)
         page = Path(media_root) / ".raw" / "x" / "page.html"
         page.parent.mkdir(parents=True, exist_ok=True)
         page.write_text("<script>1</script>")
+        photo = Path(media_root) / "Device" / "Waste" / "photo.jpg"
+        photo.parent.mkdir(parents=True)
+        photo.write_bytes(JPEG_BYTES)
         c = await _client(app)
         try:
-            r = await c.get("/api/media/.raw/x/page.html")
-            assert r.status == 404
+            for url in ("/api/media/.raw/x/page.html", "/api/media/thumb/.raw/x/page.html",
+                        "/api/media/Device/%2e%2e/.raw/x/page.html",
+                        "/api/media/%2eraw%2fx%2fpage.html"):
+                assert (await c.get(url)).status == 404, url
+            r = await c.get("/api/media/Device/Waste/photo.jpg")
+            assert r.status == 200
+            assert r.headers["X-Content-Type-Options"] == "nosniff"
         finally:
             await c.close()
 
@@ -342,6 +347,9 @@ def test_safe_media_path_contains_untrusted_input():
         assert resolve("../media-evil/x.txt") is None
         assert resolve("/etc/hosts") is None       # absolute input is read as relative
         assert resolve("Device/Waste") is None     # directories are not served
+        assert resolve("Device/Waste/../../Device/Waste/photo.jpg") is not None
+        (target.parent / ".hidden.jpg").write_bytes(JPEG_BYTES)
+        assert resolve("Device/Waste/.hidden.jpg") is None
         assert resolve("") is None
 
 

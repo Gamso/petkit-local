@@ -8,6 +8,9 @@
   look for an update by itself once before PetKit can be asked about it. Its page now
   says so before you press, and that a restart is enough, instead of answering with an
   error.
+- **Uploads still waiting to be sorted are no longer readable** (issue #281) through the
+  panel or the phone app. Anyone on the network can send one, and a web page among them
+  would have run as the panel.
 
 ## 2.8.0 — 2026-12-30
 

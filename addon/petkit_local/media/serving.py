@@ -27,6 +27,10 @@ from petkit_local.utils.paths import UnsafePathError, safe_join
 
 log = logging.getLogger(__name__)
 
+#: On every media answer: a browser takes the file for what its name says, never
+#: for what its bytes look like.
+MEDIA_HEADERS = {"X-Content-Type-Options": "nosniff"}
+
 #: Still images serve as their own thumbnail; the client downsizes them.
 STILL_SUFFIXES = (".jpg", ".jpeg", ".png")
 
@@ -38,13 +42,19 @@ def resolve_media_file(media_root: str, rel_path: str) -> str | None:
     what stays here is the endpoint contract both listeners share: an
     unconfigured media root serves nothing (`safe_join` would happily resolve
     against the process CWD), and the result must be an existing regular file.
-    Never raises on request input.
+    Nothing under a dot folder is media: `.raw` holds what anyone on the network
+    sent the bucket, under a name of their choosing, so an HTML page put there
+    would run as the panel's own. Judged on the RESOLVED path, which a `..` or a
+    link cannot disguise. Never raises on request input.
     """
     if not media_root or not rel_path:
         return None
     try:
         candidate = safe_join(media_root, rel_path)
     except UnsafePathError:
+        return None
+    inside = os.path.relpath(candidate, os.path.realpath(media_root))
+    if any(part.startswith(".") for part in inside.split(os.sep)):
         return None
     return candidate if os.path.isfile(candidate) else None
 
