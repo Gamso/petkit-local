@@ -9,6 +9,10 @@ mono, made with ffmpeg -- so that is the only format a download can be. An
 silently at playback. Every upload is therefore transcoded here, and the
 duration the device is handed in `dev_sound_get` is read from the result.
 
+The list of a device's sounds is kept here too, because two servers need it:
+the panel writes it (`web/api/sounds.py`) and the device API reads it
+(`http/handlers/stubs.py::handle_sound_get`).
+
 The format is the reading of dernassesmart's fork (YumShare Dual-Hopper 2,
 firmware 895); nothing here has been played on a feeder by this repository.
 """
@@ -20,8 +24,10 @@ import logging
 import os
 import tempfile
 from typing import Any
+from urllib.parse import urlparse
 
 from petkit_local.media.transcode import have_ffmpeg, run_ffmpeg
+from petkit_local.utils.coerce import to_int
 from petkit_local.utils.jsonio import atomic_write_bytes, atomic_write_json, read_bytes, read_json
 from petkit_local.utils.paths import UnsafePathError, safe_join
 
@@ -45,6 +51,12 @@ INPUT_FORMATS = "aac,mp3,wav,w64,mov,ogg,flac,matroska,amr,aiff,caf,asf"
 
 ADTS_SAMPLE_RATES = (96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050,
                      16000, 12000, 11025, 8000, 7350)
+
+#: The firmware keeps the list in a fixed array of FIVE entries
+#: (`g_sound_list`, 5 x 208 bytes in the YumShare `ctrl`) and does not clamp
+#: the array size it is sent, so a sixth entry would overwrite whatever
+#: follows in memory. (Read out of the firmware by the fork's author.)
+MAX_SOUNDS_PER_DEVICE = 5
 
 #: Serialises every read-modify-write of a `sounds.json`. An upload and the
 #: startup conversion both await ffmpeg between reading the list and writing
@@ -165,6 +177,107 @@ def describe(adts: bytes) -> dict[str, Any]:
         "digest": hashlib.md5(adts).hexdigest(),
         "duration": int(round(adts_duration_seconds(adts))),
     }
+
+
+# --- the list of a device's sounds -------------------------------------------
+#
+# These take `data_dir`, not a request: they are called from two applications,
+# and reading the panel's config key on the device's raised on every poll, so no
+# uploaded sound ever reached a device.
+
+def sounds_dir(data_dir: str, device_id: int) -> str:
+    return os.path.join(data_dir, "sounds", str(device_id))
+
+
+def sounds_meta_path(data_dir: str, device_id: int) -> str:
+    return os.path.join(sounds_dir(data_dir, device_id), "sounds.json")
+
+
+def load_sounds(data_dir: str, device_id: int) -> list[dict[str, Any]]:
+    """The device's sound entries; `[]` for a missing or damaged list.
+
+    Entries without an integer `id` and a string `filename` are dropped here:
+    the list is read on the device-facing server too, where a KeyError is an
+    answer the device never gets.
+    """
+    sounds = read_json(sounds_meta_path(data_dir, device_id), [])
+    if not isinstance(sounds, list):
+        return []
+    return [s for s in sounds
+            if isinstance(s, dict) and type(s.get("id")) is int
+            and isinstance(s.get("filename"), str)]
+
+
+def save_sounds(data_dir: str, device_id: int,
+                 sounds: list[dict[str, Any]]) -> None:
+    atomic_write_json(sounds_meta_path(data_dir, device_id), sounds)
+
+
+def sound_path(data_dir: str, device_id: int, filename: str) -> str | None:
+    """Where an entry's file is, or None if its name leaves the device's folder."""
+    try:
+        return safe_join(sounds_dir(data_dir, device_id), filename)
+    except UnsafePathError:
+        return None
+
+
+def sound_download_base(api_url: Any, request_host: str = "") -> str:
+    """`http://<api host>`: where a device fetches its sounds from.
+
+    The API host, not the bucket: the bucket is HTTPS, and the BusyBox wget
+    the firmware downloads with cannot complete a TLS handshake with it on
+    the Axera YumShare -- see `handlers/stubs.py::handle_sound_get` for what
+    the failed download did to the device. Built exactly as the face-photo
+    URLs are (`handle_discern_pic`): the host in `api_url` where there is one,
+    because the device fetches in a separate connection and needs an address
+    it can reach on its own, else the host it dialled us on.
+
+    Returns:
+        The base URL without a trailing slash, or "" when neither is known.
+    """
+    host = urlparse(api_url if isinstance(api_url, str) else "").netloc or request_host
+    return f"http://{host}" if host else ""
+
+
+def sound_list_for_device(data_dir: str, device_id: int,
+                          base_url: str) -> list[dict[str, Any]]:
+    """Build the ``dev_sound_get`` result list with download URLs under `base_url`.
+
+    Called from both apps, so it is given the values it needs rather than a
+    request to dig them out of. An entry whose file is not on disk is left
+    out: the device fetches every URL it is handed. Never more than
+    `MAX_SOUNDS_PER_DEVICE` entries, whatever an older list holds.
+    """
+    sounds = load_sounds(data_dir, device_id)
+    if not sounds or not base_url:
+        return []
+    base = base_url.rstrip("/")
+    result = []
+    for s in sounds:
+        path = sound_path(data_dir, device_id, s["filename"])
+        if path is None or not os.path.isfile(path):
+            continue
+        result.append({
+            "id": s["id"],
+            "name": str(s.get("name", "")),
+            "duration": to_int(s.get("duration"), 0),
+            "url": f"{base}/sounds/{device_id}/{s['filename']}",
+            "digest": str(s.get("digest", "")),
+            "size": to_int(s.get("size"), 0),
+            # A STRING, and the only field whose type is not obvious: the
+            # firmware reads `gmtCreate` with cJSON's `valuestring` and hands
+            # it to strcmp without a check (ctrl 0x23764, YumShare fw 895).
+            # Sent as a number that pointer is NULL, ctrl segfaults the moment
+            # it parses a non-empty list, and the watchdog restarts it every
+            # ~58 s for as long as the list stays non-empty. `id`, `size`,
+            # `duration` are read as numbers; `url` and `digest` as strings;
+            # `name` is not read at all. Milliseconds, as PetKit's own
+            # timestamps are.
+            "gmtCreate": str(to_int(s.get("uploaded_at"), 0) * 1000),
+        })
+        if len(result) == MAX_SOUNDS_PER_DEVICE:
+            break
+    return result
 
 
 async def migrate_sounds(data_dir: str) -> int:

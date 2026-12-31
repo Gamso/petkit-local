@@ -37,11 +37,11 @@ from petkit_local.http.appkeys import (
 from petkit_local.http.handlers._common import (
     device_id, no_device_response, request_device,
 )
-from petkit_local.mqtt.ble_relay import update_linked_k3
 from petkit_local.media.crypto import resolve_key_string as _get_aes_key
+from petkit_local.media.sounds import sound_download_base, sound_list_for_device
+from petkit_local.mqtt.ble_relay import update_linked_k3
 from petkit_local.utils.capture import capture_record
 from petkit_local.utils.paths import UnsafePathError, safe_join
-from petkit_local.web.api.sounds import sound_download_base, sound_list_for_device
 
 
 async def handle_sync_time(request: web.Request) -> web.Response:
