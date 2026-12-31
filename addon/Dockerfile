@@ -45,6 +45,9 @@ FROM python:3.14-alpine@sha256:9d944bbbe74e157fd2489f44c5217fdf29c5edde90a11f1a9
 FROM python:3.14-alpine@sha256:9d944bbbe74e157fd2489f44c5217fdf29c5edde90a11f1a99626570ae0ce193 AS base-arm64
 FROM python:3.14-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS base-arm
 
+# Only the go2rtc binary is taken from this one, further down.
+FROM alexxit/go2rtc:1.11.0@sha256:9d36e11da12b098efae2342c50f11e4531874762f4b275151ddb23fe8f3e2a81 AS go2rtc
+
 FROM base-${TARGETARCH}
 
 WORKDIR /opt/petkit-local
@@ -100,38 +103,17 @@ RUN set -eux; \
 # republishes RTSP, which HA reads happily. (A D4SH's tserver is read through
 # media/tserver_relay.py, because a FIN locks it for minutes; issue #122.)
 #
-# Pinned and checksummed rather than :latest, because this is a binary we hand a
-# device's video to and the build must be reproducible. Upstream ships static
-# builds (4.4-5.5 MB) so there is nothing to compile on any arch.
+# Taken from upstream's own image, pinned by digest above, rather than downloaded
+# from its releases: a `FROM` is the only form Dependabot can read, so a new
+# go2rtc now arrives as a pull request. Read its release notes before merging
+# one: `media/go2rtc.py` writes its configuration and reads its API, and the
+# smoke test plays no video.
 #
-# TARGETARCH maps to upstream's names: amd64/arm64 verbatim, and `arm` is their
-# armv7 build (statically linked, ARM EABI5 - checked, not assumed).
-#
-# `wget` exists on Alpine as a busybox applet but NOT in python:*-slim, so the
-# Debian branch installs and purges it in the same layer, exactly as it already
-# does for the compiler above.
-ARG GO2RTC_VERSION=1.11.0
-ARG TARGETARCH
-RUN set -eux; \
-    case "${TARGETARCH}" in \
-        amd64) sha=1929e3f41bbb9dae76e0180a25271f019c66e291aef316e225fd044fbb51686c ;; \
-        arm64) sha=876cb62cd9140e8bb21db02b4539d44aed5b565bc24996cb94f8b9e87ea035f0 ;; \
-        arm)   sha=f201654cb8ef20fbad5b7ab9b2c92255e985a91d1b9fc43ce49cd00cbfc180cc ;; \
-        *) echo "no go2rtc build for TARGETARCH=${TARGETARCH}" >&2; exit 1 ;; \
-    esac; \
-    url="https://github.com/AlexxIT/go2rtc/releases/download/v${GO2RTC_VERSION}/go2rtc_linux_${TARGETARCH}"; \
-    if command -v apk >/dev/null 2>&1; then \
-        wget -q -O /usr/local/bin/go2rtc "$url"; \
-    else \
-        apt-get update; \
-        apt-get install -y --no-install-recommends wget ca-certificates; \
-        wget -q -O /usr/local/bin/go2rtc "$url"; \
-        apt-get purge -y wget; \
-        apt-get autoremove -y; \
-        rm -rf /var/lib/apt/lists/*; \
-    fi; \
-    echo "${sha}  /usr/local/bin/go2rtc" | sha256sum -c -; \
-    chmod +x /usr/local/bin/go2rtc
+# The binary is static Go (CGO_ENABLED=0), so the one from their Alpine image
+# also runs on the Debian base of 32-bit ARM. Running it here is what proves
+# that, on every architecture, before anything is published.
+COPY --from=go2rtc /usr/local/bin/go2rtc /usr/local/bin/go2rtc
+RUN go2rtc -version
 
 COPY pyproject.toml .
 COPY petkit_local ./petkit_local

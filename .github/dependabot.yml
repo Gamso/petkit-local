@@ -9,6 +9,9 @@
 #             ignored below: that is a deliberate move that also touches
 #             pyproject.toml, ruff's target, setup-python and the lock's
 #             `--python-version`, not something to merge from a bot.
+#             It also bumps go2rtc, whose binary the Dockerfile copies out of
+#             the `alexxit/go2rtc` image. CI proves that it starts, not that the
+#             cameras still play: read its release notes before merging.
 #
 # actions     Bumps the SHA-pinned actions and the version comment beside them.
 #

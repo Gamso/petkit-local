@@ -144,13 +144,13 @@ The trailing arguments say what to move, and are passed to both commands:
 Commit both locks with the range change that caused them; CI then builds the image
 for all three architectures and smoke-tests it.
 
-**What Dependabot does and does not do** (`.github/dependabot.yml`). It bumps the
-base images' digests, the SHA-pinned actions, and the ranges of DIRECT dependencies
-in `requirements.txt` and `pyproject.toml`. It cannot regenerate the locks: it does
-not read `.lock` files, and its pip-compile support runs pip-compile, not uv. So a
-Dependabot dependency PR fails `test_requirements_lock.py` until the command above
-is run on its branch (`--upgrade-package` the package it bumped) and the locks are
-pushed there. Transitive packages get no Dependabot PR at all.
+**What Dependabot does and does not do** (`.github/dependabot.yml`). It bumps the base
+images' digests, go2rtc (its image in the Dockerfile), the SHA-pinned actions, and the
+ranges of DIRECT dependencies in `requirements.txt` and `pyproject.toml`. It cannot
+regenerate the locks: it does not read `.lock` files, and its pip-compile support runs
+pip-compile, not uv. So a Dependabot dependency PR fails `test_requirements_lock.py`
+until the command above is run on its branch (`--upgrade-package` the package it bumped)
+and the locks are pushed there. Transitive packages get no Dependabot PR at all.
 
 ## Things that are easy to break
 
