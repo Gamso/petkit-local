@@ -28,6 +28,7 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 
+from petkit_local.devices.addresses import is_ipv4
 from petkit_local.devices.consumables import (_days_left_from_reset, _extract_consumable_days,
                                               apply_consumable_state, record_consumable_reset)
 from petkit_local.devices.state_tables import (CONSUMABLE_RECORD_KEY, CONSUMABLE_TOTALS,
@@ -380,20 +381,6 @@ def set_faults(state: dict[str, Any], flags: list[str], device_type: str = "") -
 _IP_IN_OTHER = re.compile(r'Ip:"?([\d.]+)"?')
 
 
-def _looks_like_ipv4(value: Any) -> bool:
-    """Four dotted octets in range. Judged here rather than in the pattern.
-
-    A regex that merely counts groups accepts `999.999.999.999`, and one that
-    stops after four accepts `1.2.3.4.5` by taking the first four — an address
-    the device never reported.
-    """
-    if not isinstance(value, str):
-        return False
-    parts = value.split(".")
-    return len(parts) == 4 and all(p.isdigit() and len(p) <= 3 and int(p) <= 255
-                                   for p in parts)
-
-
 def _extract_ip(body: dict[str, Any], state: dict[str, Any]) -> None:
     """Set `state["ip"]` from a flat key or from the `other` string.
 
@@ -418,7 +405,7 @@ def _extract_ip(body: dict[str, Any], state: dict[str, Any]) -> None:
             m = _IP_IN_OTHER.search(other)
             if m:
                 ip = m.group(1)
-    if _looks_like_ipv4(ip):
+    if is_ipv4(ip):
         state["ip"] = ip
 
 

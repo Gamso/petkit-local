@@ -9,6 +9,13 @@
   says so before you press, and that a restart is enough, instead of answering with an
   error.
 
+### Security
+
+- **A device's address must be an address** (issue #267). Anything on the network could
+  name one for a camera that was really a line of go2rtc's configuration, and so run a
+  command in the container. It is now refused, and what go2rtc is given is always
+  written as one string. No setting to change.
+
 ## 2.8.0 — 2026-12-30
 
 ### New

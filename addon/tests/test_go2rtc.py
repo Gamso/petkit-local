@@ -79,7 +79,7 @@ def test_the_rendered_config_binds_where_we_intend():
     # Two producers per stream: the device FLV (H.264+AAC, what RTSP and MSE
     # consume) and an on-demand Opus transcode of it, because WebRTC cannot
     # carry AAC and would otherwise play silent video.
-    assert "  1:\n    - http://d/main.flv?audio=1\n    - ffmpeg:1#audio=opus" in out
+    assert "  1:\n    - \"http://d/main.flv?audio=1\"\n    - ffmpeg:1#audio=opus" in out
 
 
 def test_a_lan_candidate_turns_webrtc_on_and_is_advertised_verbatim():
@@ -447,6 +447,55 @@ def test_a_reported_address_that_is_not_one_gets_no_backchannel(tmp_path, ip):
     cam.state["ip"] = ip.encode().decode("unicode_escape")
     s = g.Go2rtc(_registry(cam), data_dir=str(tmp_path))
     assert s.desired_backchannels() == {}
+
+
+@pytest.mark.parametrize("ip", [
+    "192.0.2.7/x\n    - exec:id #",
+    "192.0.2.7:80/x\n    - exec:id #",
+    "192.0.2.7:8000",
+    "evil.example",
+    "",
+])
+async def test_a_reported_address_that_is_not_one_gets_no_stream(tmp_path, monkeypatch, ip):
+    """It is written into go2rtc's configuration, where a line of its own can
+    be an `exec:` source, i.e. a command run in this container."""
+    async def never(*_args, **_kw):
+        raise AssertionError("nothing may be asked of an address that is not one")
+
+    monkeypatch.setattr(g, "probe_stream", never)
+    cam = _cam(1)
+    cam.state["ip"] = ip
+    s = _sidecar(_registry(cam), tmp_path)
+    assert s.desired_streams() == {}
+    await s.refresh_probes()
+    assert g.STREAM_AVAILABLE not in cam.state
+
+
+def test_a_source_cannot_add_a_line_to_the_configuration():
+    """The second lock: whatever a source holds, it is written as one string."""
+    import yaml
+    source = "http://192.0.2.7/x\n    - exec:id #"
+    streams = yaml.safe_load(g.render_config({"1": source}, "/data/go2rtc.log"))["streams"]
+    assert streams[1] == [source, "ffmpeg:1#audio=opus"]
+
+
+async def test_an_event_cannot_put_a_command_in_the_configuration(tmp_path, monkeypatch):
+    """The whole path: an event carries its state raw, over HTTP and over MQTT
+    alike, and the address in it is anybody's."""
+    from petkit_local.events.ingest import apply_state_snapshot
+
+    async def serves(*_args, **_kw):
+        return True
+
+    monkeypatch.setattr(g, "probe_stream", serves)
+    cam = _cam(1, available=False)
+    apply_state_snapshot(cam, {"ip": "192.0.2.7/x\n    - exec:id #", "power": 1})
+    assert cam.state["ip"] == "192.0.2.10", "the last good address stays"
+    s = _sidecar(_registry(cam), tmp_path)
+    await s.refresh_probes()
+    doc = await _rendered(s, monkeypatch)
+    assert doc["streams"][1][0] == "http://192.0.2.10/main.flv?audio=1"
+    assert "exec" not in s._rendered
 
 
 def test_a_real_address_keeps_its_backchannel(tmp_path):

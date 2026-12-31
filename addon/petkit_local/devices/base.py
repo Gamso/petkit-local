@@ -14,6 +14,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from petkit_local.devices.addresses import is_ipv4
 from petkit_local.events import cycles
 from petkit_local.utils.const import (
     AI_GENERATIONS,
@@ -637,6 +638,16 @@ class Device:
         self.command_queue.clear()
         return cmds
 
+    def merge_state(self, report: dict[str, Any]) -> None:
+        """Merge what a report said into `state`, except an `ip` that is not one.
+
+        Every merge of a report goes through here. The report is anybody's (the
+        device API has no credential), and `state["ip"]` ends up in go2rtc's
+        configuration, in URLs and in the patchers: a value that is not an IPv4
+        address is dropped and the last good one stays.
+        """
+        self.state.update({k: v for k, v in report.items() if k != "ip" or is_ipv4(v)})
+
     @property
     def last_ip(self) -> str:
         """The LAN address as it is persisted -- see `to_dict`."""
@@ -711,9 +722,9 @@ class Device:
         d.litter_cycle = cycles.restored(data.get("litter_cycle"))
         d.config = data.get("config", {})
         d.created_at = data.get("created_at", d.created_at)
-        last_ip = str(data.get("last_ip") or "")
+        last_ip = data.get("last_ip")
         # Only a plausible IPv4 literal is seeded (see `to_dict`): the value
         # came from `request.remote` in some paths and could be anything.
-        if last_ip.count(".") == 3 and all(p.isdigit() and int(p) < 256 for p in last_ip.split(".")):
+        if is_ipv4(last_ip):
             d.state["ip"] = last_ip
         return d

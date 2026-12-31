@@ -61,6 +61,15 @@ def as_ipv4(value: Any) -> str:
     return str(address) if address is not None else ""
 
 
+def is_ipv4(value: Any) -> bool:
+    """Whether `value` is a dotted IPv4 literal and nothing more.
+
+    The one test for an address about to be written somewhere: a URL, a command
+    line, go2rtc's configuration. No port, no space, no newline gets through.
+    """
+    return bool(value) and as_ipv4(value) == value
+
+
 def note(device: Device, kind: str, address: Any, now: float | None = None) -> None:
     """Record that `address` was just named for `device`. Ignores a non-address."""
     ip = as_ipv4(address)
