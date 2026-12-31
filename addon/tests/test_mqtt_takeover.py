@@ -19,7 +19,7 @@ import pytest
 from petkit_local.devices.payloads import PATCHED_PRODUCT_KEY
 from petkit_local.devices.registry import DeviceRegistry
 from petkit_local.mqtt.auth import compute_aliyun_sign, internal_credentials
-from petkit_local.mqtt.broker import delivery_view, start_broker
+from petkit_local.mqtt.broker import MAX_PACKET_BYTES, delivery_view, start_broker
 
 FIXED_TS = "2524608000000"   # what the ESP32 SDK sends, every time
 
@@ -336,3 +336,28 @@ async def test_a_non_device_client_still_resumes_its_session(esp32):
         second.close()
     finally:
         first.close()
+
+
+# --- an oversized packet ---------------------------------------------------------
+
+async def test_an_oversized_packet_ends_the_connection_unread(esp32):
+    """The length is announced first, and amqtt would wait for up to 256 MB of
+    it in memory. Nothing past the header is sent here: the broker must hang up
+    on the announcement alone, and go on serving everybody else."""
+    _broker, _device, _port, connect = esp32
+    conn = await connect(clean=True)
+    assert conn.accepted
+    await conn.send(b"\x30" + _remaining_length(MAX_PACKET_BYTES + 1) + _utf8("t"))
+    with pytest.raises((OSError, asyncio.IncompleteReadError)):
+        while True:
+            await conn.packet(timeout=5)
+
+    again = await connect(clean=True)
+    assert again.accepted and await again.alive()
+
+
+async def test_a_large_but_legitimate_packet_gets_through(esp32):
+    _broker, _device, _port, connect = esp32
+    conn = await connect(clean=True)
+    await conn.send(_publish("/sys/x/y/thing/event/property/post", b" " * (512 * 1024)))
+    assert await conn.alive()

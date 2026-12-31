@@ -932,6 +932,35 @@ async def test_signup_rejects_a_non_positive_id():
         await client.close()
 
 
+async def test_the_network_cannot_register_devices_without_end(monkeypatch):
+    """Registering needs no credential, and every entry is kept and rewritten."""
+    monkeypatch.setattr("petkit_local.devices.registry.MAX_NETWORK_DEVICES", 3)
+    reg = DeviceRegistry()
+    client = await _client(reg)
+    try:
+        for i in range(1, 4):
+            r = await client.post(f"/6/t5/dev_signup?id={i}&sn=SN{i}")
+            assert (await r.json())["result"]["id"] == i
+        # The next one is turned away on both endpoints that register, without
+        # an error status: a device answers a 4xx by retrying forever.
+        for endpoint in ("dev_signup", "dev_iot_device_info"):
+            r = await client.post(f"/6/t5/{endpoint}?id=4&sn=SN4")
+            assert (r.status, await r.json()) == (200, {"result": {}})
+        assert [d.petkit_id for d in reg.all()] == [1, 2, 3]
+
+        # Those already known keep working.
+        r = await client.post("/6/t5/dev_signup?id=2&sn=SN2&firmware=943")
+        assert (await r.json())["result"]["id"] == 2
+        r = await client.post("/6/t5/dev_iot_device_info?id=2&sn=SN2")
+        assert (await r.json())["result"]
+        # Deleting one makes room.
+        reg.remove(1)
+        r = await client.post("/6/t5/dev_signup?id=4&sn=SN4")
+        assert (await r.json())["result"]["id"] == 4
+    finally:
+        await client.close()
+
+
 async def test_an_unset_cleaning_schedule_is_empty_not_invented():
     """There is no default cleaning schedule. This used to answer any box that
     had not been given one with three entries — 09:45, 13:45, 18:45, every day —

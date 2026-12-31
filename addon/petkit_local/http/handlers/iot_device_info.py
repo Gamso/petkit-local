@@ -66,7 +66,8 @@ def _resolve_or_create_device(request: web.Request) -> Device | None:
     Resolution (id, then serial) is the shared one, so an unusable id falls
     back to the serial number and we return the SAME device with its real MQTT
     credentials instead of minting a phantom device with fresh keys. Only if
-    that finds nothing AND the request carries a usable id do we create.
+    that finds nothing AND the request carries a usable id do we create, as
+    long as there is room (`DeviceRegistry.admits`).
     """
     device = request_device(request)
     if device is not None:
@@ -80,6 +81,8 @@ def _resolve_or_create_device(request: web.Request) -> Device | None:
         return None
 
     registry = request.app[REGISTRY]
+    if not registry.admits(petkit_id):
+        return None
     return registry.get_or_create(
         petkit_id=petkit_id,
         device_type=request.get(DEVICE_TYPE, "t5"),
