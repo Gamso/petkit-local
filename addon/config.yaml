@@ -104,6 +104,10 @@ options:
   # your router to this host, then announce it: "stun:<that port>" for a
   # dynamic public address, or "home.example.org:<port>" / "<ip>:<port>".
   go2rtc_webrtc_candidates: []
+  # Only if you mapped 8099 and open the panel under a public name of your own
+  # (a reverse proxy): "panel.example.org". Ingress, an IP address and names
+  # like "nas" or "nas.local" need nothing here.
+  panel_hosts: []
   # NOTE: proxy mode and payload capture are deliberately NOT options here.
   # Both are debugging switches you flip while watching a device, so they live
   # in the panel (Settings, Maintenance) and persist to
@@ -123,6 +127,8 @@ schema:
   esp32_http_only: bool
   go2rtc_api_password: password?
   go2rtc_webrtc_candidates:
+    - str
+  panel_hosts:
     - str
 startup: application
 boot: auto

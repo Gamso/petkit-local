@@ -25,8 +25,12 @@ another site made your browser send (`web/origin.py` compares `Origin` with the
 host the request was addressed to, and JSON bodies must be sent as
 `application/json`). That stops a web page you happen to visit from driving a
 panel only you can reach. It is not a login: anything that can reach the port
-directly — `curl`, a script, another machine on the LAN — is still unrestricted,
-and it does not stop DNS rebinding.
+directly — `curl`, a script, another machine on the LAN — is still unrestricted.
+
+It also answers only under a name nobody outside your network can own (an IP
+address, `nas`, `*.local`, `*.lan` and the like) or one you chose (`api_url`,
+`panel_hosts`). That stops DNS rebinding: a site whose own name is made to point
+at your panel, which the browser would otherwise let read and write everything.
 
 Web Bluetooth provisioning needs a secure context. Serving the panel a second
 time over HTTPS with a self-signed certificate would have given it one, and was
