@@ -145,23 +145,31 @@ async def api_capture_read(request: web.Request) -> web.Response:
     `total` counts every line, so the UI can say "showing 100 of 40000". A line
     that is not valid JSON is returned as `{"raw": line}` rather than dropped:
     a malformed record is usually the one being looked for.
+
+    The whole file is read to count its lines, so in a thread, as the listing is.
     """
     p = _safe_capture_path(request)
     if not p:
         return web.json_response({"error": "not found"}, status=404)
     limit = _limit_param(request, 100, MAX_CAPTURE_LIMIT)
+    try:
+        records, total = await asyncio.to_thread(_capture_tail, p, limit)
+    except OSError as e:
+        return web.json_response({"error": str(e)}, status=500)
+    return web.json_response({"records": records, "total": total})
+
+
+def _capture_tail(p: str, limit: int) -> tuple[list[dict[str, Any]], int]:
+    """The last `limit` records of a capture file, and how many lines it has."""
     # Only the tail is kept in memory — a capture file grows unbounded while
     # capture mode is on, and reading all of it just to slice the end of it made
     # the response cost scale with the file, not with the request.
     tail: deque[str] = deque(maxlen=limit)
     total = 0
-    try:
-        with open(p) as f:
-            for line in f:
-                total += 1
-                tail.append(line)
-    except OSError as e:
-        return web.json_response({"error": str(e)}, status=500)
+    with open(p) as f:
+        for line in f:
+            total += 1
+            tail.append(line)
     out: list[dict[str, Any]] = []
     for line in tail:
         line = line.strip()
@@ -171,7 +179,7 @@ async def api_capture_read(request: web.Request) -> web.Response:
             out.append(json.loads(line))
         except json.JSONDecodeError:
             out.append({"raw": line})
-    return web.json_response({"records": out, "total": total})
+    return out, total
 
 
 async def api_capture_download(request: web.Request) -> web.StreamResponse:
