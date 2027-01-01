@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **The Wi-Fi signal no longer goes blank** when a device on HTTP sends a report without
+  it. The last reading is kept until a new one arrives.
+
 ## 2.9.1 — 2026-12-31
 
 ### Fixed
