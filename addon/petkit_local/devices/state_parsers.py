@@ -425,12 +425,15 @@ def reported_ip(body: Any) -> str:
 def _extract_wifi_rssi(body: dict[str, Any], state: dict[str, Any]) -> None:
     """Pull signal strength out of `wifi`, which spells it `rsq` or `rssi`.
 
-    Falls back to whatever is already in `state` so calling this after a flat
-    top-level `rssi` was extracted cannot blank it.
+    A report without it writes nothing: the result is merged over
+    `device.state`, where a None would erase the last reading. Nor can it blank
+    a flat top-level `rssi` extracted before.
     """
     wifi = dig(body, "wifi", default={})
     if isinstance(wifi, dict):
-        state["rssi"] = wifi.get("rsq", wifi.get("rssi", state.get("rssi")))
+        strength = wifi.get("rsq", wifi.get("rssi"))
+        if strength is not None:
+            state["rssi"] = strength
 
 
 def _parse_content_field(body: dict[str, Any], state: dict[str, Any]) -> None:

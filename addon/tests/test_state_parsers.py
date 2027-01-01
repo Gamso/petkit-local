@@ -1,5 +1,8 @@
 import time
 
+import pytest
+
+from petkit_local.devices.base import Device
 from petkit_local.devices.state_parsers import (DEODORANT_TOTAL_DAYS, WORK_MODE_IDLE,
                                                 _days_left_from_reset, normalize_property_params,
                                                 parse_state_report)
@@ -208,6 +211,19 @@ def test_scalar_where_a_sub_object_was_expected_is_ignored():
     s = parse_state_report("t5", {"workState": 2, "wifi": "not an object"})
     assert s["workingState"] == 2
     assert s.get("rssi") is None
+
+
+@pytest.mark.parametrize("device_type", ["t4", "t5", "d4sh", "w5", "w7h"])
+def test_a_report_without_signal_strength_keeps_the_last_one(device_type):
+    """What a report does not say must not erase what the last one said."""
+    device = Device(device_type=device_type, petkit_id=1, serial_number="X")
+    device.merge_state(parse_state_report(device_type, {"wifi": {"rsq": -50}}))
+    for partial in ({"litter": {}}, {"wifi": {}}, {"wifi": {"rsq": None}}):
+        device.merge_state(parse_state_report(device_type, partial))
+        assert device.state["rssi"] == -50
+    # A flat reading is still taken, and a new one still replaces the old.
+    device.merge_state(parse_state_report(device_type, {"rssi": -61, "wifi": {}}))
+    assert device.state["rssi"] == -61
 
 
 def test_snake_case_work_state_is_used_as_a_fallback():
